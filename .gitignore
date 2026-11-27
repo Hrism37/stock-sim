@@ -1,0 +1,17 @@
+# Android / Gradle
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+build/
+# Signing material never goes into the repo
+keystore.properties
+*.keystore
+*.jks
+# Local tooling output
+/app/schemas/

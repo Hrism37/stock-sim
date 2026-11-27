@@ -1,0 +1,346 @@
+package com.stocksim.app.data.repo
+
+import androidx.room.withTransaction
+import com.stocksim.app.core.engine.OrderResult
+import com.stocksim.app.core.engine.PaperTradingEngine
+import com.stocksim.app.core.engine.RejectReason
+import com.stocksim.app.core.model.AccountSnapshot
+import com.stocksim.app.core.model.AccountState
+import com.stocksim.app.core.model.Currency
+import com.stocksim.app.core.model.Fill
+import com.stocksim.app.core.model.Market
+import com.stocksim.app.core.model.Money
+import com.stocksim.app.core.model.Order
+import com.stocksim.app.core.model.OrderSide
+import com.stocksim.app.core.model.OrderStatus
+import com.stocksim.app.core.model.PlaceOrderRequest
+import com.stocksim.app.core.model.Position
+import com.stocksim.app.core.model.Quote
+import com.stocksim.app.core.model.Symbol
+import com.stocksim.app.core.rules.MarketRules
+import com.stocksim.app.data.local.AppDatabase
+import com.stocksim.app.data.local.CashLedgerEntity
+import com.stocksim.app.data.local.FillEntity
+import com.stocksim.app.data.local.OrderEntity
+import com.stocksim.app.data.local.PositionEntity
+import com.stocksim.app.data.local.SnapshotEntity
+import com.stocksim.app.data.local.WalletEntity
+import com.stocksim.app.data.local.toEntity
+import com.stocksim.app.data.local.toModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+
+/**
+ * 交易仓库：把纯函数 [PaperTradingEngine] 的结果原子地落到 Room。
+ *
+ * - 港股只支持行情，[placeOrder] 直接拒绝（不伪造 HKD 钱包）。
+ * - 成交/挂单/资金流水都在同一个 `withTransaction` 里写，进程被杀不会出现半笔成交。
+ */
+class TradingRepositoryImpl(
+    private val database: AppDatabase,
+    private val engine: PaperTradingEngine,
+    private val settings: SettingsRepository,
+    private val rules: Map<Market, MarketRules>,
+    private val now: () -> Long = System::currentTimeMillis
+) : TradingRepository {
+
+    override fun observePositions(): Flow<List<Position>> =
+        database.positionDao().observeAll().map { rows -> rows.map { it.toModel() } }
+
+    override fun observeOrders(): Flow<List<Order>> =
+        database.orderDao().observeAll().map { rows -> rows.map { it.toModel() } }
+
+    override fun observeFills(): Flow<List<Fill>> =
+        database.fillDao().observeAll().map { rows -> rows.map { it.toModel() } }
+
+    override fun observeAccount(): Flow<AccountState> = combine(
+        database.walletDao().observeAll(),
+        database.positionDao().observeAll(),
+        database.fillDao().observeAll()
+    ) { wallets, positions, fills -> buildAccount(wallets, positions, fills) }
+
+    override suspend fun accountState(): AccountState {
+        ensureWallets()
+        return buildAccount(
+            database.walletDao().getAll(),
+            database.positionDao().getAll(),
+            database.fillDao().getAll()
+        )
+    }
+
+    override suspend fun placeOrder(request: PlaceOrderRequest, quote: Quote): OrderResult {
+        if (request.symbol.market == Market.HK) {
+            return OrderResult.Rejected(RejectReason.MARKET_CLOSED, "港股暂不支持模拟交易")
+        }
+        ensureWallets()
+        val account = buildAccount(
+            database.walletDao().getAll(),
+            database.positionDao().getAll(),
+            database.fillDao().getAll()
+        )
+        val pending = database.orderDao().pending().map { it.toModel() }
+        val result = engine.placeOrder(
+            symbol = request.symbol,
+            side = request.side,
+            quantity = request.quantity,
+            orderType = request.orderType,
+            limitPrice = request.limitPrice,
+            quoteAt = quote,
+            account = account,
+            pendingOrders = pending
+        )
+        return when (result) {
+            is OrderResult.Filled -> persistFilled(result, existingOrderId = null)
+            is OrderResult.Pending -> {
+                val id = database.orderDao().insert(result.order.toEntity().copy(id = 0L))
+                OrderResult.Pending(result.order.copy(id = id))
+            }
+            is OrderResult.Rejected -> result
+        }
+    }
+
+    override suspend fun evaluatePendingOrders(quotes: Map<Symbol, Quote>): List<OrderResult> {
+        ensureWallets()
+        val pendingEntities = database.orderDao().pending()
+        if (pendingEntities.isEmpty()) return emptyList()
+        val pending = pendingEntities.map { it.toModel() }
+        val account = buildAccount(
+            database.walletDao().getAll(),
+            database.positionDao().getAll(),
+            database.fillDao().getAll()
+        )
+        val results = engine.evaluatePendingOrders(pending, quotes, account)
+        val filledIds = results.filterIsInstance<OrderResult.Filled>().map { it.order.id }.toSet()
+        results.forEach { result ->
+            if (result is OrderResult.Filled) {
+                persistFilled(result, existingOrderId = result.order.id)
+            }
+        }
+        // 引擎的 Rejected 不带订单号：凡是“触发但未成交”的挂单都按拒绝落库，
+        // 否则它会永远停在 PENDING 上反复重试。
+        val rejectMessages = results.filterIsInstance<OrderResult.Rejected>().map { it.message }
+        val stamp = now()
+        var messageIndex = 0
+        for (entity in pendingEntities) {
+            if (entity.id in filledIds) continue
+            val order = pending.firstOrNull { it.id == entity.id } ?: continue
+            val quote = quotes[order.symbol] ?: continue
+            val marketRules = rules[order.symbol.market] ?: continue
+            if (!marketRules.sessionAt(stamp).acceptsOrders) continue
+            if (marketRules.isSuspended(quote)) continue
+            val limit = order.limitPrice ?: continue
+            val marketPrice = Money.fromDouble(quote.latestPrice)
+            if (marketPrice <= Money.ZERO) continue
+            val triggered = when (order.side) {
+                OrderSide.BUY -> marketPrice <= limit
+                OrderSide.SELL -> marketPrice >= limit
+            }
+            if (!triggered) continue
+            val message = rejectMessages.getOrNull(messageIndex)
+                ?: "委托未能成交（资金或持仓不足）"
+            messageIndex += 1
+            database.orderDao().update(
+                entity.copy(
+                    status = OrderStatus.REJECTED.name,
+                    rejectReason = message,
+                    updatedAt = stamp
+                )
+            )
+        }
+        return results
+    }
+
+    override suspend fun cancelOrder(orderId: Long): Boolean {
+        val entity = database.orderDao().byId(orderId) ?: return false
+        if (entity.status != OrderStatus.PENDING.name) return false
+        database.orderDao().update(
+            entity.copy(status = OrderStatus.CANCELLED.name, updatedAt = now())
+        )
+        return true
+    }
+
+    override suspend fun resetAccount() {
+        val current = settings.settings.value
+        database.withTransaction {
+            database.orderDao().clear()
+            database.fillDao().clear()
+            database.positionDao().clear()
+            database.cashLedgerDao().clear()
+            database.walletDao().clear()
+            database.walletDao().upsert(
+                WalletEntity(Currency.CNY.name, current.initialCashCny.minorUnits)
+            )
+            database.walletDao().upsert(
+                WalletEntity(Currency.USD.name, current.initialCashUsd.minorUnits)
+            )
+            val stamp = now()
+            database.cashLedgerDao().insert(
+                CashLedgerEntity(
+                    at = stamp,
+                    currency = Currency.CNY.name,
+                    kind = "RESET",
+                    amountMinor = current.initialCashCny.minorUnits,
+                    balanceAfterMinor = current.initialCashCny.minorUnits,
+                    refOrderId = null
+                )
+            )
+            database.cashLedgerDao().insert(
+                CashLedgerEntity(
+                    at = stamp,
+                    currency = Currency.USD.name,
+                    kind = "RESET",
+                    amountMinor = current.initialCashUsd.minorUnits,
+                    balanceAfterMinor = current.initialCashUsd.minorUnits,
+                    refOrderId = null
+                )
+            )
+        }
+    }
+
+    override fun observeSnapshots(): Flow<List<AccountSnapshot>> =
+        database.snapshotDao().observeAll().map { rows -> rows.map { it.toModel() } }
+
+    override suspend fun recordSnapshot(snapshot: AccountSnapshot) {
+        database.snapshotDao().insert(snapshot.toEntity().copy(id = 0L))
+    }
+
+    override suspend fun exportCsv(): String {
+        val builder = StringBuilder()
+        builder.appendLine("type,id,symbol,side,quantity,price,fee,realized_pnl,status,time,detail")
+        for (fill in database.fillDao().getAll()) {
+            builder.appendLine(
+                listOf(
+                    "fill", fill.id, "${fill.market}:${fill.code}", fill.side, fill.quantity,
+                    Money(fill.priceMinor).toDecimalString(),
+                    Money(fill.feeMinor).toDecimalString(),
+                    fill.realizedPnlMinor?.let { Money(it).toDecimalString() }.orEmpty(),
+                    "FILLED", fill.filledAt, ""
+                ).joinToString(",") { cell(it) }
+            )
+        }
+        for (order in database.orderDao().getAll()) {
+            builder.appendLine(
+                listOf(
+                    "order", order.id, "${order.market}:${order.code}", order.side, order.quantity,
+                    order.filledPriceMinor?.let { Money(it).toDecimalString() }
+                        ?: order.limitPriceMinor?.let { Money(it).toDecimalString() }.orEmpty(),
+                    order.feeMinor?.let { Money(it).toDecimalString() }.orEmpty(),
+                    "", order.status, order.createdAt, order.rejectReason.orEmpty()
+                ).joinToString(",") { cell(it) }
+            )
+        }
+        for (snapshot in database.snapshotDao().getAll()) {
+            builder.appendLine(
+                listOf(
+                    "snapshot", snapshot.id, snapshot.day, "", "", "",
+                    "", "", "SNAPSHOT", snapshot.takenAt,
+                    "cashCny=${Money(snapshot.cashCnyMinor).toDecimalString()};" +
+                        "cashUsd=${Money(snapshot.cashUsdMinor).toDecimalString()};" +
+                        "totalCny=${snapshot.totalCnyMinor?.let { Money(it).toDecimalString() } ?: "-"}"
+                ).joinToString(",") { cell(it) }
+            )
+        }
+        return builder.toString()
+    }
+
+    // ------------------------------------------------------------- internals
+
+    private fun buildAccount(
+        wallets: List<WalletEntity>,
+        positions: List<PositionEntity>,
+        fills: List<FillEntity>
+    ): AccountState {
+        val defaults = settings.settings.value
+        val cashCny = wallets.firstOrNull { it.currency == Currency.CNY.name }
+            ?.let { Money(it.cashMinor) } ?: defaults.initialCashCny
+        val cashUsd = wallets.firstOrNull { it.currency == Currency.USD.name }
+            ?.let { Money(it.cashMinor) } ?: defaults.initialCashUsd
+        val realizedCnyMinor = fills.filter {
+            it.side == OrderSide.SELL.name &&
+                it.market == Market.ASHARE.name &&
+                it.realizedPnlMinor != null
+        }.sumOf { it.realizedPnlMinor ?: 0L }
+        val realizedUsdMinor = fills.filter {
+            it.side == OrderSide.SELL.name &&
+                it.market == Market.US.name &&
+                it.realizedPnlMinor != null
+        }.sumOf { it.realizedPnlMinor ?: 0L }
+        return AccountState(
+            cashCny = cashCny,
+            cashUsd = cashUsd,
+            positions = positions.associate { it.toModel().symbol to it.toModel() },
+            realizedPnlCny = Money(realizedCnyMinor),
+            realizedPnlUsd = Money(realizedUsdMinor),
+            realizedPnlHkd = Money.ZERO
+        )
+    }
+
+    private suspend fun ensureWallets() {
+        val dao = database.walletDao()
+        val existing = dao.getAll().map { it.currency }.toSet()
+        val defaults = settings.settings.value
+        if (Currency.CNY.name !in existing) {
+            dao.upsert(WalletEntity(Currency.CNY.name, defaults.initialCashCny.minorUnits))
+        }
+        if (Currency.USD.name !in existing) {
+            dao.upsert(WalletEntity(Currency.USD.name, defaults.initialCashUsd.minorUnits))
+        }
+    }
+
+    private suspend fun persistFilled(
+        result: OrderResult.Filled,
+        existingOrderId: Long?
+    ): OrderResult.Filled {
+        var storedOrder = result.order
+        var storedFill = result.fill
+        database.withTransaction {
+            val orderId = if (existingOrderId != null) {
+                database.orderDao().update(result.order.toEntity().copy(id = existingOrderId))
+                existingOrderId
+            } else {
+                database.orderDao().insert(result.order.toEntity().copy(id = 0L))
+            }
+            storedOrder = result.order.copy(id = orderId)
+            val fillId = database.fillDao().insert(
+                result.fill.toEntity().copy(id = 0L, orderId = orderId)
+            )
+            storedFill = result.fill.copy(id = fillId, orderId = orderId)
+            persistAccount(result.account)
+            val currency = result.order.symbol.market.currency
+            val grossMinor = result.fill.price.minorUnits * result.fill.quantity
+            database.cashLedgerDao().insert(
+                CashLedgerEntity(
+                    at = result.fill.filledAt,
+                    currency = currency.name,
+                    kind = "TRADE_${result.order.side.name}",
+                    amountMinor = grossMinor,
+                    balanceAfterMinor = result.account.cashFor(currency).minorUnits,
+                    refOrderId = orderId
+                )
+            )
+        }
+        return OrderResult.Filled(storedOrder, storedFill, result.account)
+    }
+
+    private suspend fun persistAccount(account: AccountState) {
+        val walletDao = database.walletDao()
+        walletDao.upsert(WalletEntity(Currency.CNY.name, account.cashCny.minorUnits))
+        walletDao.upsert(WalletEntity(Currency.USD.name, account.cashUsd.minorUnits))
+        val positionDao = database.positionDao()
+        val kept = account.positions.keys.map { it.key }.toSet()
+        account.positions.values.forEach { positionDao.upsert(it.toEntity()) }
+        positionDao.getAll().map { it.symbolKey }.filter { it !in kept }.forEach {
+            positionDao.delete(it)
+        }
+    }
+
+    private fun cell(value: Any?): String {
+        val text = value?.toString().orEmpty()
+        return if (text.contains(',') || text.contains('"') || text.contains('\n')) {
+            "\"" + text.replace("\"", "\"\"") + "\""
+        } else {
+            text
+        }
+    }
+}
