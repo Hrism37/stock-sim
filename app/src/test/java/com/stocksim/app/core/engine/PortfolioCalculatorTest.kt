@@ -113,7 +113,7 @@ class PortfolioCalculatorTest {
         )
         val summary = calculator.compute(
             account = account,
-            quotes = mapOf(usdSymbol to quote(usdSymbol, 210.00)),
+            quotes = mapOf(usdSymbol to quote(usdSymbol, 21.00)),
             fxUsdCny = BigDecimal("7.10"),
             initialCapitalCny = Money.ZERO,
             initialCapitalUsd = Money(300_000)

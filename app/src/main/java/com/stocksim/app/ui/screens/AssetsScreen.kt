@@ -415,6 +415,7 @@ private fun RecentFillRow(fill: Fill) {
     }
 }
 
+@Composable
 private fun percentColor(percent: BigDecimal?): Color {
     if (percent == null) return TextTertiary
     val value = percent.toDouble()

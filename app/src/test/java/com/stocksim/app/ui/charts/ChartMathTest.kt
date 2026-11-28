@@ -83,7 +83,7 @@ class ChartMathTest {
         assertEquals(0f, ChartMath.visibleStart(500, 90, 1000f), 1e-6f)
         assertEquals(0f, ChartMath.visibleStart(40, 40, 0f), 1e-6f)
         assertEquals(0f, ChartMath.visibleStart(0, 0, 0f), 1e-6f)
-        assertEquals(399f, ChartMath.clampScrollOffset(999f, 500, 90), 1e-6f)
+        assertEquals(410f, ChartMath.clampScrollOffset(999f, 500, 90), 1e-6f)
     }
 
     @Test

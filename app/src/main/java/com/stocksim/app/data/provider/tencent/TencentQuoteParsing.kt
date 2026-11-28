@@ -338,7 +338,19 @@ object TencentQuoteParsing {
             val type = parts[4].trim().uppercase()
             val supported = type.startsWith("GP") || type.startsWith("ZS")
             if (!supported) return@forEach
-            val symbol = symbolFromProviderHint(parts[0], parts[1]) ?: return@forEach
+            val symbol = if (type.startsWith("ZS")) {
+                // 指数需要带市场前缀（sh000001），否则会被当作个股代码并与 sz000001 去重冲突。
+                val market = when (parts[0].trim().lowercase()) {
+                    "sh" -> Market.ASHARE
+                    "sz" -> Market.ASHARE
+                    "hk" -> Market.HK
+                    "us" -> Market.US
+                    else -> return@forEach
+                }
+                Symbol(market, parts[0].trim().lowercase() + parts[1].trim())
+            } else {
+                symbolFromProviderHint(parts[0], parts[1]) ?: return@forEach
+            }
             results += symbol
         }
         return if (results.isEmpty()) {
@@ -440,8 +452,9 @@ object TencentQuoteParsing {
 
     private fun normalizeMinuteTime(raw: String): String {
         val value = raw.trim()
-        if (value.length == 4 && value.all { it.isDigit() }) {
-            return value.substring(0, 2) + ":" + value.substring(2, 4)
+        if (value.length in 2..4 && value.all { it.isDigit() }) {
+            val padded = value.padStart(4, '0')
+            return padded.substring(0, 2) + ":" + padded.substring(2, 4)
         }
         return value
     }

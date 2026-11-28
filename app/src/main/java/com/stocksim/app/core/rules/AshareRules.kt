@@ -60,7 +60,7 @@ class AshareRules : MarketRules {
         if (!isTradingDay(epochMillis)) return CLOSED
         val time = Instant.ofEpochMilli(epochMillis).atZone(Market.ASHARE.zoneId).toLocalTime()
         return when {
-            time.isBefore(AUCTION_START) -> MarketSession(MarketPhase.PRE_OPEN, false, false)
+            time.isBefore(AUCTION_START) -> CLOSED
             time.isBefore(AUCTION_END) -> MarketSession(MarketPhase.CALL_AUCTION, true, false)
             time.isBefore(MORNING_START) -> MarketSession(MarketPhase.PRE_OPEN, false, false)
             time.isBefore(MORNING_END) -> MarketSession(MarketPhase.MORNING, true, true)

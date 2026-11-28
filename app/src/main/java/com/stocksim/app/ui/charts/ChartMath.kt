@@ -79,7 +79,8 @@ internal object ChartMath {
         if (total <= 0) return -1
         if (barWidth <= 0f || !x.isFinite() || !start.isFinite()) return 0
         val raw = start + (x - plotLeft) / barWidth
-        return floor(raw).toInt().coerceIn(0, total - 1)
+        val firstVisible = floor(start).toInt().coerceIn(0, total - 1)
+        return floor(raw).toInt().coerceIn(firstVisible, total - 1)
     }
 
     /** X coordinate of the centre of [index] for the current window. */

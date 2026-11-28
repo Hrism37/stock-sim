@@ -41,16 +41,16 @@ class PaperTradingEngineTest {
             .toInstant()
             .toEpochMilli()
 
-    private fun engine(now: () -> Long, feeConfig: FeeConfig = FeeConfig()): PaperTradingEngine =
+    private fun engine(now: () -> Long): PaperTradingEngine =
         PaperTradingEngine(
             rulesProvider = { market ->
                 when (market) {
                     Market.ASHARE -> AshareRules()
-                    Market.US -> UsRules(now)
+                    Market.US -> UsRules(now = now)
                     Market.HK -> HkRules(now = now)
                 }
             },
-            feeConfigProvider = { feeConfig },
+            feeConfigProvider = { FeeConfig() },
             now = now
         )
 
@@ -178,10 +178,10 @@ class PaperTradingEngineTest {
         val position = sell.account.positions.getValue(ashare)
         assertEquals(100, position.quantity)
         assertEquals(100, position.availableQuantity)
-        assertEquals(Money(50_000), position.costTotal)
-        assertEquals(Money(500), position.averageCost) // 成本单价不变（¥5.00）
-        // 110_000 - 50_000 成本 - (500+55+1) 费用 = 59_444
-        assertEquals(Money(59_444), sell.fill.realizedPnl)
+        assertEquals(Money(100_000), position.costTotal) // 200 股成本 200_000，卖出 100 股按比例减半
+        assertEquals(Money(1_000), position.averageCost) // 成本单价不变（¥10.00）
+        // 110_000 - 100_000 成本 - (500+55+1) 费用 = 9_444
+        assertEquals(Money(9_444), sell.fill.realizedPnl)
     }
 
     @Test

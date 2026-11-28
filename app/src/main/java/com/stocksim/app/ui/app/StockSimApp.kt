@@ -5,14 +5,17 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
@@ -32,9 +35,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.window.ExperimentalMaterial3WindowSizeClassApi
-import androidx.compose.material3.window.WindowWidthSizeClass
-import androidx.compose.material3.window.calculateWindowSizeClass
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,6 +77,7 @@ import com.stocksim.app.ui.theme.Outline
 import com.stocksim.app.ui.theme.SurfaceRaised
 import com.stocksim.app.ui.theme.TextTertiary
 import com.stocksim.app.ui.viewmodel.AppViewModelFactory
+import com.stocksim.app.ui.viewmodel.DetailTab
 import com.stocksim.app.ui.viewmodel.DetailUiState
 import com.stocksim.app.ui.viewmodel.DetailViewModel
 import com.stocksim.app.ui.viewmodel.PortfolioViewModel
@@ -90,7 +93,11 @@ private const val ROUTE_ASSETS = "assets"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_SEARCH = "search"
 
-private data class PrimaryDestination(val route: String, val label: String, val icon: ImageVector)
+private data class PrimaryDestination(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
 
 private fun primaryDestinations(): List<PrimaryDestination> = listOf(
     PrimaryDestination(ROUTE_QUOTES, "行情", Icons.Outlined.ShowChart),
@@ -100,6 +107,10 @@ private fun primaryDestinations(): List<PrimaryDestination> = listOf(
     PrimaryDestination(ROUTE_SETTINGS, "设置", Icons.Outlined.Settings)
 )
 
+/**
+ * 应用壳：底部导航（紧凑 / 中等）或 NavigationRail（宽屏）+ 主从分栏。
+ * 断点只改变布局，ViewModel 在组合顶层创建，旋转 / 分屏不会重建。
+ */
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun StockSimApp() {
@@ -140,6 +151,7 @@ fun StockSimApp() {
     val isMedium = widthSizeClass == WindowWidthSizeClass.Medium
     val pagePadding = if (isExpanded) 32.dp else 20.dp
     val screenWidth = configuration.screenWidthDp
+    val inlineOrderPanel = isExpanded
     val orderPanelWidth = if (screenWidth >= 1200) 400.dp else 360.dp
     val listPaneWidth = if (screenWidth >= 1100) 360.dp else 280.dp
     val maxContentWidth = 720.dp
@@ -161,9 +173,11 @@ fun StockSimApp() {
     }
     LaunchedEffect(currentRoute) {
         quotesViewModel.setActive(currentRoute == ROUTE_QUOTES)
-        detailViewModel.setActive(currentRoute == ROUTE_DETAIL || isExpanded)
+        detailViewModel.setActive(currentRoute == ROUTE_DETAIL)
         portfolioViewModel.setActive(currentRoute == ROUTE_ASSETS)
-        if (currentRoute == ROUTE_TRADE) tradeViewModel.refreshQuotes()
+        if (currentRoute == ROUTE_TRADE) {
+            tradeViewModel.refreshQuotes()
+        }
     }
     LaunchedEffect(tradeState.message) {
         val message = tradeState.message
@@ -209,7 +223,9 @@ fun StockSimApp() {
                         NavigationBarItem(
                             selected = currentRoute == destination.route,
                             onClick = { navController.navigateTab(destination.route) },
-                            icon = { Icon(destination.icon, contentDescription = destination.label) },
+                            icon = {
+                                Icon(destination.icon, contentDescription = destination.label)
+                            },
                             label = { Text(destination.label) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Accent,
@@ -232,7 +248,9 @@ fun StockSimApp() {
                         NavigationRailItem(
                             selected = currentRoute == destination.route,
                             onClick = { navController.navigateTab(destination.route) },
-                            icon = { Icon(destination.icon, contentDescription = destination.label) },
+                            icon = {
+                                Icon(destination.icon, contentDescription = destination.label)
+                            },
                             label = { Text(destination.label) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = Accent,
@@ -260,19 +278,21 @@ fun StockSimApp() {
                                     onOpenDetail = openDetail,
                                     onRemove = { symbol -> quotesViewModel.removeFromWatchlist(symbol) },
                                     onOpenSearch = openSearch,
-                                    modifier = Modifier.width(listPaneWidth),
                                     pagePadding = pagePadding,
-                                    showSearchFab = false
+                                    showSearchFab = false,
+                                    modifier = Modifier.width(listPaneWidth)
                                 )
                                 VerticalDivider(color = Outline)
                                 DetailRoute(
                                     state = detailState,
                                     tradeState = tradeState,
                                     pagePadding = pagePadding,
-                                    inlineOrderPanel = true,
+                                    inlineOrderPanel = inlineOrderPanel,
                                     orderPanelWidth = orderPanelWidth,
                                     onPlaceOrder = onPlaceOrder,
-                                    detailViewModel = detailViewModel,
+                                    onSelectTab = { tab -> detailViewModel.setTab(tab) },
+                                    onMoreHistory = { detailViewModel.loadMoreHistory() },
+                                    onRefresh = { detailViewModel.refresh() },
                                     onBack = null,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -298,9 +318,9 @@ fun StockSimApp() {
                                     onOpenDetail = openDetail,
                                     onRemove = { symbol -> quotesViewModel.removeFromWatchlist(symbol) },
                                     onOpenSearch = openSearch,
-                                    modifier = Modifier.weight(0.4f),
                                     pagePadding = 12.dp,
-                                    showSearchFab = false
+                                    showSearchFab = false,
+                                    modifier = Modifier.weight(0.4f)
                                 )
                                 VerticalDivider(color = Outline)
                                 DetailRoute(
@@ -310,7 +330,9 @@ fun StockSimApp() {
                                     inlineOrderPanel = false,
                                     orderPanelWidth = orderPanelWidth,
                                     onPlaceOrder = onPlaceOrder,
-                                    detailViewModel = detailViewModel,
+                                    onSelectTab = { tab -> detailViewModel.setTab(tab) },
+                                    onMoreHistory = { detailViewModel.loadMoreHistory() },
+                                    onRefresh = { detailViewModel.refresh() },
                                     onBack = { navController.popBackStack() },
                                     modifier = Modifier.weight(0.6f)
                                 )
@@ -320,11 +342,15 @@ fun StockSimApp() {
                                 state = detailState,
                                 tradeState = tradeState,
                                 pagePadding = pagePadding,
-                                inlineOrderPanel = false,
+                                inlineOrderPanel = isExpanded,
                                 orderPanelWidth = orderPanelWidth,
                                 onPlaceOrder = onPlaceOrder,
-                                detailViewModel = detailViewModel,
-                                onBack = { navController.popBackStack() },
+                                onSelectTab = { tab -> detailViewModel.setTab(tab) },
+                                onMoreHistory = { detailViewModel.loadMoreHistory() },
+                                onRefresh = { detailViewModel.refresh() },
+                                onBack = if (isExpanded) null else {
+                                    { navController.popBackStack() }
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -336,8 +362,7 @@ fun StockSimApp() {
                                 onSelectTab = { tab -> tradeViewModel.setTab(tab) },
                                 onCancelOrder = { orderId -> tradeViewModel.cancelOrder(orderId) },
                                 onOpenDetail = openDetail,
-                                onRefresh = { tradeViewModel.refreshQuotes() },
-                                pagePadding = pagePadding
+                                onRefresh = { tradeViewModel.refreshQuotes() }
                             )
                         }
                     }
@@ -389,11 +414,13 @@ fun StockSimApp() {
 private fun DetailRoute(
     state: DetailUiState,
     tradeState: TradeUiState,
-    pagePadding: Dp,
+    pagePadding: androidx.compose.ui.unit.Dp,
     inlineOrderPanel: Boolean,
-    orderPanelWidth: Dp,
+    orderPanelWidth: androidx.compose.ui.unit.Dp,
     onPlaceOrder: (PlaceOrderRequest, Quote) -> Unit,
-    detailViewModel: DetailViewModel,
+    onSelectTab: (DetailTab) -> Unit,
+    onMoreHistory: () -> Unit,
+    onRefresh: () -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
@@ -404,9 +431,9 @@ private fun DetailRoute(
         lotSize = state.symbol?.let { symbol -> tradeState.lotSizeFor(symbol) } ?: 100,
         submitting = tradeState.placing,
         onPlaceOrder = onPlaceOrder,
-        onSelectTab = { tab -> detailViewModel.setTab(tab) },
-        onMoreHistory = { detailViewModel.loadMoreHistory() },
-        onRefresh = { detailViewModel.refresh() },
+        onSelectTab = onSelectTab,
+        onMoreHistory = onMoreHistory,
+        onRefresh = onRefresh,
         onBack = onBack,
         modifier = modifier,
         pagePadding = pagePadding,
@@ -416,9 +443,14 @@ private fun DetailRoute(
 }
 
 @Composable
-private fun CenteredContent(maxWidth: Dp, content: @Composable () -> Unit) {
+private fun CenteredContent(
+    maxWidth: androidx.compose.ui.unit.Dp,
+    content: @Composable () -> Unit
+) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Box(modifier = Modifier.width(maxWidth).fillMaxHeight()) { content() }
+        Box(modifier = Modifier.width(maxWidth).fillMaxHeight()) {
+            content()
+        }
     }
 }
 

@@ -111,12 +111,12 @@ class EquityCurveTest {
 
     @Test
     fun shortSeriesIsInsufficientSampleAndHasNoAnnualizedReturn() {
-        val snapshots = series("2026-11-18", (1..10).map { Money(100_000L + it * 1_000L) })
+        val snapshots = series("2026-11-18", (0..9).map { Money(100_000L + it * 1_000L) })
         val stats = builder.stats(builder.build(snapshots, EquityRange.ALL))
         assertTrue(stats.insufficientSample)
         assertNull("样本 <30 天不给年化", stats.annualizedPercent)
         assertEquals(10, stats.sampleDays)
-        assertBig("10.00", stats.cumulativeReturnPercent) // 100_000 → 110_000
+        assertBig("9.00", stats.cumulativeReturnPercent) // 100_000 → 109_000
     }
 
     @Test
@@ -142,7 +142,8 @@ class EquityCurveTest {
         val curve = builder.build(snapshots, EquityRange.ALL)
         assertEquals(3, curve.points.size) // 曲线本身保留 null 点
         val stats = builder.stats(curve)
-        assertEquals(2, stats.sampleDays) // 首个/末个有效点：11-01 → 11-03 含端点 = 3？见下断言
+        // 有效点首末为 11-01 与 11-03，含端点共 3 个自然日
+        assertEquals(3, stats.sampleDays)
         assertBig("10.00", stats.cumulativeReturnPercent)
         assertTrue(stats.insufficientSample)
         assertNull(stats.annualizedPercent)

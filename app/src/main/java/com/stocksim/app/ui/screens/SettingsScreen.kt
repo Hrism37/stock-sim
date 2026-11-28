@@ -297,9 +297,9 @@ private fun FeeRows(fees: FeeConfig) {
     KeyValueRow(label = "港股印花税", value = ratePercent(fees.hkStampDutyRate))
 }
 
-private fun ratePercent(rate: Double): String {
-    if (rate <= 0.0) return "0%"
-    return BigDecimal.valueOf(rate).multiply(BigDecimal(100))
+private fun ratePercent(rate: BigDecimal): String {
+    if (rate.signum() <= 0) return "0%"
+    return rate.multiply(BigDecimal(100))
         .setScale(3, RoundingMode.HALF_UP)
         .stripTrailingZeros()
         .toPlainString() + "%"

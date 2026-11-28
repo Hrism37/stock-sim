@@ -100,8 +100,13 @@ object MoneyFormat {
     }
 
     fun formatSigned(amount: Money, currency: Currency? = null): String {
-        val sign = if (amount.isPositive) "+" else ""
-        return sign + format(amount, currency)
+        val sign = when {
+            amount.isPositive -> "+"
+            amount.isNegative -> "-"
+            else -> ""
+        }
+        val absolute = if (amount.isNegative) Money(-amount.minorUnits) else amount
+        return sign + format(absolute, currency)
     }
 
     fun percent(value: Double, decimals: Int = 2): String {
