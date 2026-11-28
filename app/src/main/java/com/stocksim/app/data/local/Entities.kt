@@ -7,6 +7,7 @@ import com.stocksim.app.core.model.AccountSnapshot
 import com.stocksim.app.core.model.Candle
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
+import com.stocksim.app.core.model.FxTrade
 import com.stocksim.app.core.model.KlinePeriod
 import com.stocksim.app.core.model.Market
 import com.stocksim.app.core.model.Money
@@ -17,6 +18,7 @@ import com.stocksim.app.core.model.OrderType
 import com.stocksim.app.core.model.Position
 import com.stocksim.app.core.model.Quote
 import com.stocksim.app.core.model.Symbol
+import java.math.BigDecimal
 
 /** 实时行情缓存，主键是 Symbol.key，写入时带 fetchedAt 供 UI 显示“离线数据”。 */
 @Entity(tableName = "quote_cache")
@@ -350,4 +352,36 @@ fun AccountSnapshot.toEntity(): SnapshotEntity = SnapshotEntity(
     totalCnyMinor = totalCny?.minorUnits,
     realizedPnlCnyMinor = realizedPnlCny.minorUnits,
     realizedPnlUsdMinor = realizedPnlUsd.minorUnits
+)
+
+/** 模拟外汇成交（USD/CNY、AUD/CNY），只追加不修改。 */
+@Entity(tableName = "fx_trades")
+data class FxTradeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val at: Long,
+    val currency: String,
+    val buy: Boolean,
+    val foreignMinor: Long,
+    val cnyMinor: Long,
+    val rate: String
+)
+
+fun FxTradeEntity.toModel(): FxTrade = FxTrade(
+    id = id,
+    at = at,
+    currency = Currency.fromCode(currency) ?: Currency.USD,
+    buy = buy,
+    foreignAmount = Money(foreignMinor),
+    cnyAmount = Money(cnyMinor),
+    rate = runCatching { BigDecimal(rate) }.getOrDefault(BigDecimal.ONE)
+)
+
+fun FxTrade.toEntity(): FxTradeEntity = FxTradeEntity(
+    id = id,
+    at = at,
+    currency = currency.name,
+    buy = buy,
+    foreignMinor = foreignAmount.minorUnits,
+    cnyMinor = cnyAmount.minorUnits,
+    rate = rate.stripTrailingZeros().toPlainString()
 )

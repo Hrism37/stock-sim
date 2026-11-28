@@ -15,12 +15,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,17 +33,23 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stocksim.app.core.engine.EquityRange
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
+import com.stocksim.app.core.model.FxRates
+import com.stocksim.app.core.model.FxTrade
+import com.stocksim.app.core.model.Money
 import com.stocksim.app.ui.charts.DonutChart
 import com.stocksim.app.ui.charts.DonutSlice
 import com.stocksim.app.ui.charts.EquityLineChart
@@ -77,6 +88,7 @@ fun AssetsScreen(
     state: PortfolioUiState,
     onSelectRange: (EquityRange) -> Unit,
     onRefresh: () -> Unit,
+    onFxTrade: (Currency, Boolean, String) -> Unit,
     modifier: Modifier = Modifier,
     pagePadding: Dp = 20.dp,
     twoColumn: Boolean = false
@@ -98,7 +110,7 @@ fun AssetsScreen(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                 ) {
-                    sideItems(state, pagePadding)
+                    sideItems(state, pagePadding, onFxTrade)
                 }
             }
         } else {
@@ -107,7 +119,7 @@ fun AssetsScreen(
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
             ) {
                 overviewItems(state, pagePadding, onSelectRange, onRefresh)
-                sideItems(state, pagePadding)
+                sideItems(state, pagePadding, onFxTrade)
             }
         }
     }
@@ -136,9 +148,154 @@ private fun LazyListScope.overviewItems(
     item(key = "range-stats") { StatsCard(state = state, pagePadding = pagePadding) }
 }
 
-private fun LazyListScope.sideItems(state: PortfolioUiState, pagePadding: Dp) {
+private fun LazyListScope.sideItems(
+    state: PortfolioUiState,
+    pagePadding: Dp,
+    onFxTrade: (Currency, Boolean, String) -> Unit
+) {
     item(key = "allocation") { AllocationCard(state = state, pagePadding = pagePadding) }
+    item(key = "fx") { FxCard(state = state, pagePadding = pagePadding, onFxTrade = onFxTrade) }
     item(key = "recent-fills") { RecentFillsCard(state = state, pagePadding = pagePadding) }
+}
+
+private data class FxAction(val currency: Currency, val buy: Boolean)
+
+private fun fxCurrencyLabel(currency: Currency): String = when (currency) {
+    Currency.USD -> "美元"
+    Currency.AUD -> "澳元"
+    Currency.JPY -> "日元"
+    Currency.GBP -> "英镑"
+    else -> currency.code
+}
+
+/** 外汇卡片：USD/CNY、AUD/CNY 实时汇率 + 钱包余额 + T+0 兑换。 */
+@Composable
+private fun FxCard(
+    state: PortfolioUiState,
+    pagePadding: Dp,
+    onFxTrade: (Currency, Boolean, String) -> Unit
+) {
+    var dialog by remember { mutableStateOf<FxAction?>(null) }
+    val rates = state.fxRates
+    val account = state.account
+    SectionCard(
+        title = "外汇（T+0）",
+        modifier = Modifier.padding(horizontal = pagePadding, vertical = 6.dp)
+    ) {
+        FxRates.FX_CURRENCIES.forEach { currency ->
+            KeyValueRow(
+                label = "${fxCurrencyLabel(currency)}/人民币",
+                value = rates?.rateText(currency) ?: "—"
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        FxRates.FX_CURRENCIES.forEach { currency ->
+            KeyValueRow(
+                label = "${fxCurrencyLabel(currency)}现金",
+                value = PriceFormat.formatMoneyOrDash(
+                    account?.cashFor(currency) ?: Money.ZERO,
+                    currency
+                )
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        FxRates.FX_CURRENCIES.forEach { currency ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { dialog = FxAction(currency, true) }) {
+                    Text("买${fxCurrencyLabel(currency)}")
+                }
+                OutlinedButton(onClick = { dialog = FxAction(currency, false) }) {
+                    Text("卖${fxCurrencyLabel(currency)}")
+                }
+            }
+        }
+        if (rates == null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "汇率获取失败，兑换已停用（不做 1:1 折算）",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiary
+            )
+        }
+        val trades = state.fxTrades.take(3)
+        if (trades.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("最近兑换", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+            trades.forEach { trade -> FxTradeRow(trade = trade) }
+        }
+    }
+    dialog?.let { action ->
+        FxTradeDialog(
+            action = action,
+            onDismiss = { dialog = null },
+            onConfirm = { amountText ->
+                dialog = null
+                onFxTrade(action.currency, action.buy, amountText)
+            }
+        )
+    }
+}
+
+@Composable
+private fun FxTradeRow(trade: FxTrade) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "${if (trade.buy) "买入" else "卖出"} ${trade.foreignAmount.toDecimalString()} ${trade.currency.code}",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextPrimary
+            )
+            Text(
+                "汇率 ${trade.rate.stripTrailingZeros().toPlainString()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiary
+            )
+        }
+        Text(
+            PriceFormat.formatMoneyOrDash(trade.cnyAmount, Currency.CNY),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = TextSecondary
+        )
+    }
+}
+
+@Composable
+private fun FxTradeDialog(
+    action: FxAction,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var amount by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (action.buy) "买入 ${action.currency.code}" else "卖出 ${action.currency.code}") },
+        text = {
+            Column {
+                Text(
+                    "以实时汇率用人民币${if (action.buy) "买入" else "卖出"} ${action.currency.code}，T+0，无杠杆。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("数量（${action.currency.code}）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(amount) }) { Text("确认") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
 }
 
 @Composable

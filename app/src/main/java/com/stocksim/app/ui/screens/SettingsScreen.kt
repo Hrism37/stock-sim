@@ -8,21 +8,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.FeeConfig
+import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.PriceColorMode
 import com.stocksim.app.ui.components.KeyValueRow
 import com.stocksim.app.ui.components.PriceFormat
@@ -61,6 +70,7 @@ fun SettingsScreen(
     onCancelReset: () -> Unit,
     onConfirmReset: () -> Unit,
     onExport: () -> Unit,
+    onAdjustCash: (Currency, Money) -> Unit,
     modifier: Modifier = Modifier,
     pagePadding: Dp = 20.dp
 ) {
@@ -74,6 +84,53 @@ fun SettingsScreen(
         item(key = "settings-title") {
             ScreenTitleRow(title = "设置", modifier = Modifier.padding(horizontal = pagePadding)) {
                 Spacer(Modifier.height(0.dp))
+            }
+        }
+        item(key = "cash") {
+            SectionCard(
+                title = "现金管理（模拟入金 / 出金）",
+                modifier = Modifier.padding(horizontal = pagePadding, vertical = 6.dp)
+            ) {
+                CashRow(
+                    label = "人民币",
+                    currency = Currency.CNY,
+                    balance = state.account.cashCny,
+                    onAdjustCash = onAdjustCash
+                )
+                HorizontalDivider(color = Outline)
+                CashRow(
+                    label = "美元",
+                    currency = Currency.USD,
+                    balance = state.account.cashUsd,
+                    onAdjustCash = onAdjustCash
+                )
+                HorizontalDivider(color = Outline)
+                CashRow(
+                    label = "澳元",
+                    currency = Currency.AUD,
+                    balance = state.account.cashAud,
+                    onAdjustCash = onAdjustCash
+                )
+                HorizontalDivider(color = Outline)
+                CashRow(
+                    label = "日元",
+                    currency = Currency.JPY,
+                    balance = state.account.cashJpy,
+                    onAdjustCash = onAdjustCash
+                )
+                HorizontalDivider(color = Outline)
+                CashRow(
+                    label = "英镑",
+                    currency = Currency.GBP,
+                    balance = state.account.cashGbp,
+                    onAdjustCash = onAdjustCash
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "调整只改变现金余额并写入资金流水，不改持仓成本；用于模拟入金/出金。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiary
+                )
             }
         }
         item(key = "source") {
@@ -317,4 +374,87 @@ private fun providerLabel(providerId: String): String = when (providerId.lowerca
     "eastmoney" -> "东方财富"
     "mock", "simulated", "local" -> "本地模拟数据"
     else -> if (providerId.isBlank()) "未知" else providerId
+}
+
+private data class CashAdjustAction(val currency: Currency, val label: String)
+
+@Composable
+private fun CashRow(
+    label: String,
+    currency: Currency,
+    balance: Money,
+    onAdjustCash: (Currency, Money) -> Unit
+) {
+    var action by remember { mutableStateOf<CashAdjustAction?>(null) }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+            Text(
+                PriceFormat.formatMoneyOrDash(balance, currency),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = TextSecondary
+            )
+        }
+        OutlinedButton(onClick = { action = CashAdjustAction(currency, label) }) {
+            Text("调整")
+        }
+    }
+    action?.let { current ->
+        CashAdjustDialog(
+            action = current,
+            onDismiss = { action = null },
+            onConfirm = { delta -> action = null; onAdjustCash(current.currency, delta) }
+        )
+    }
+}
+
+@Composable
+private fun CashAdjustDialog(
+    action: CashAdjustAction,
+    onDismiss: () -> Unit,
+    onConfirm: (Money) -> Unit
+) {
+    var deposit by remember { mutableStateOf(true) }
+    var amount by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("调整${action.label}现金") },
+        text = {
+            Column {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SelectablePill(label = "入金", selected = deposit, onClick = { deposit = true })
+                    SelectablePill(label = "出金", selected = !deposit, onClick = { deposit = false })
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("金额（${action.currency.code}）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsed = runCatching {
+                    Money.fromDecimal(amount.trim(), action.currency)
+                }.getOrNull()
+                if (parsed != null && parsed > Money.ZERO) {
+                    onConfirm(if (deposit) parsed else parsed.unaryMinus())
+                } else {
+                    onDismiss()
+                }
+            }) { Text("确认") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
 }

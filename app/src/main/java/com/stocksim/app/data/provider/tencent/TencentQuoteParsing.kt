@@ -405,10 +405,11 @@ object TencentQuoteParsing {
         return when (target) {
             Currency.CNY -> BigDecimal.ONE
             Currency.USD -> cnyPerUsd.setScale(6, RoundingMode.HALF_UP)
-            Currency.HKD -> {
-                val hkdPerUsd = rates["HKD"]?.asDouble()?.toBigDecimal()
+            else -> {
+                // 交叉汇率：CNY/USD ÷ 目标币/USD = 1 目标币兑多少 CNY。
+                val perUsd = rates[target.code]?.asDouble()?.toBigDecimal()
                     ?.takeIf { it.signum() > 0 } ?: return null
-                cnyPerUsd.divide(hkdPerUsd, 6, RoundingMode.HALF_UP)
+                cnyPerUsd.divide(perUsd, 6, RoundingMode.HALF_UP)
             }
         }
     }

@@ -12,6 +12,8 @@ import com.stocksim.app.core.model.AccountSnapshot
 import com.stocksim.app.core.model.AccountState
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
+import com.stocksim.app.core.model.FxRates
+import com.stocksim.app.core.model.FxTrade
 import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.Position
 import com.stocksim.app.core.model.Quote
@@ -45,6 +47,10 @@ data class PortfolioUiState(
     val fills: List<Fill> = emptyList(),
     val quotes: Map<Symbol, Quote> = emptyMap(),
     val fxRate: BigDecimal? = null,
+    val fxRates: FxRates? = null,
+    val fxTrades: List<FxTrade> = emptyList(),
+    val fxTrading: Boolean = false,
+    val message: String? = null,
     val range: EquityRange = EquityRange.MONTH,
     val summary: PortfolioSummary? = null,
     val curve: EquityCurve = EquityCurve(points = emptyList()),
@@ -103,6 +109,11 @@ class PortfolioViewModel(
             }
         }
         viewModelScope.launch {
+            tradingRepository.observeFxTrades().collect { trades ->
+                _uiState.update { it.copy(fxTrades = trades) }
+            }
+        }
+        viewModelScope.launch {
             tradingRepository.observeSnapshots().collect { list ->
                 snapshots = list
                 recalculate()
@@ -156,10 +167,43 @@ class PortfolioViewModel(
     }
 
     private suspend fun loadFxRate() {
+        val rates = runCatching { quoteRepository.fxRates() }.getOrNull()
+        if (rates != null) {
+            _uiState.update { it.copy(fxRates = rates, fxRate = rates.usdCny) }
+            return
+        }
         when (val result = quoteRepository.fxRate(Currency.CNY)) {
             is ProviderResult.Success -> _uiState.update { it.copy(fxRate = result.data) }
             else -> Unit
         }
+    }
+
+    /** 用人民币买入/卖出外币；金额文本以“外币单位”输入，例如 100 = 100 美元。 */
+    fun tradeFx(currency: Currency, buy: Boolean, amountText: String) {
+        if (_uiState.value.fxTrading) return
+        val rates = _uiState.value.fxRates
+        if (rates == null) {
+            _uiState.update { it.copy(message = "暂无汇率，无法兑换（不做 1:1 折算）") }
+            return
+        }
+        val amount = runCatching { Money.fromDecimal(amountText.trim(), currency) }.getOrNull()
+        if (amount == null || amount <= Money.ZERO) {
+            _uiState.update { it.copy(message = "请输入有效的兑换金额") }
+            return
+        }
+        _uiState.update { it.copy(fxTrading = true) }
+        viewModelScope.launch {
+            val message = try {
+                tradingRepository.tradeFx(currency, buy, amount, rates)
+            } catch (error: Exception) {
+                "兑换失败：${error.message ?: "未知错误"}"
+            }
+            _uiState.update { it.copy(fxTrading = false, message = message) }
+        }
+    }
+
+    fun consumeMessage() {
+        _uiState.update { it.copy(message = null) }
     }
 
     private suspend fun refreshMarket(force: Boolean) {
@@ -186,7 +230,15 @@ class PortfolioViewModel(
                     state.quotes,
                     state.fxRate,
                     initialCapitalCny,
-                    initialCapitalUsd
+                    initialCapitalUsd,
+                    fxCnyRates = state.fxRates?.let { rates ->
+                        mapOf(
+                            Currency.AUD to rates.audCny,
+                            Currency.JPY to rates.jpyCny,
+                            Currency.GBP to rates.gbpCny,
+                            Currency.USD to rates.usdCny
+                        )
+                    } ?: emptyMap()
                 )
             }.getOrNull()
         }

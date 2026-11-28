@@ -15,9 +15,10 @@ import androidx.room.RoomDatabase
         PositionEntity::class,
         WalletEntity::class,
         CashLedgerEntity::class,
-        SnapshotEntity::class
+        SnapshotEntity::class,
+        FxTradeEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,10 +33,14 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun cashLedgerDao(): CashLedgerDao
     abstract fun snapshotDao(): SnapshotDao
 
+    abstract fun fxTradeDao(): FxTradeDao
+
     companion object {
         const val NAME = "stock_sim.db"
 
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, NAME).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, NAME)
+                .fallbackToDestructiveMigration()
+                .build()
     }
 }

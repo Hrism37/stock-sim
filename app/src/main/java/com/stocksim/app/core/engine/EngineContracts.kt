@@ -1,6 +1,7 @@
 package com.stocksim.app.core.engine
 
 import com.stocksim.app.core.model.AccountState
+import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
 import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.Order
@@ -44,7 +45,11 @@ data class PortfolioSummary(
     /** Null when the USD/CNY rate is unavailable; the UI renders "—" for the total. */
     val totalCny: Money?,
     val totalReturnPercent: BigDecimal?,
-    val fxUsdCny: BigDecimal?
+    val fxUsdCny: BigDecimal?,
+    /** USD 之外的外币现金。 */
+    val foreignCash: Map<Currency, Money> = emptyMap(),
+    /** 外币兑人民币汇率；任一有敞口的币种缺汇率时 totalCny 为 null。 */
+    val fxRates: Map<Currency, BigDecimal?> = emptyMap()
 )
 
 enum class EquityRange(val label: String, val days: Int?) {

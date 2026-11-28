@@ -2,6 +2,7 @@ package com.stocksim.app.data.repo
 
 import com.stocksim.app.core.model.Candle
 import com.stocksim.app.core.model.Currency
+import com.stocksim.app.core.model.FxRates
 import com.stocksim.app.core.model.KlinePeriod
 import com.stocksim.app.core.model.Market
 import com.stocksim.app.core.model.MinutePoint
@@ -14,8 +15,10 @@ import com.stocksim.app.data.local.toCacheEntity
 import com.stocksim.app.data.local.toCandle
 import com.stocksim.app.data.local.toModel
 import com.stocksim.app.data.local.toSymbol
+import com.stocksim.app.data.provider.FxRateProvider
 import com.stocksim.app.data.provider.ProviderResult
 import com.stocksim.app.data.provider.QuoteProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +49,7 @@ class QuoteRepositoryImpl(
 
     private val batchMutex = Mutex()
     private val lastBatchAt = HashMap<String, Long>()
+    private var fxCache: FxRates? = null
     private var consecutiveFailures = 0
     private var backoffUntil = 0L
 
@@ -199,6 +203,32 @@ class QuoteRepositoryImpl(
     override suspend fun fxRate(target: Currency): ProviderResult<BigDecimal> =
         provider.fxRate(target)
 
+    override suspend fun fxRates(): FxRates? {
+        val cached = fxCache
+        if (cached != null && now() - cached.fetchedAt < FX_CACHE_MILLIS) return cached
+        val fetched = try {
+            FxRateProvider.fetch(now)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: tencentFxRates()
+        if (fetched != null) fxCache = fetched
+        return fetched ?: cached
+    }
+
+    /** 免费汇率接口全挂时，退回腾讯 whUSDCNY（只有 USD/CNY，其余币种保持缺失）。 */
+    private suspend fun tencentFxRates(): FxRates? {
+        val result = runCatching { provider.fxRate(Currency.USD) }.getOrNull()
+        val rate = (result as? ProviderResult.Success)?.data ?: return null
+        if (rate.signum() <= 0) return null
+        return FxRates(
+            cny = mapOf(Currency.USD to rate),
+            providerId = "$providerId:tencent",
+            fetchedAt = now()
+        )
+    }
+
     override suspend fun indexQuotes(): ProviderResult<List<Quote>> =
         indexSource?.invoke() ?: ProviderResult.Failure("未配置指数数据源")
 
@@ -244,6 +274,7 @@ class QuoteRepositoryImpl(
     }
 
     private companion object {
+        const val FX_CACHE_MILLIS = 60_000L
         const val THROTTLE_MILLIS = 3_000L
         val DEFAULT_WATCHLIST = listOf(
             Symbol(Market.ASHARE, "600519"),

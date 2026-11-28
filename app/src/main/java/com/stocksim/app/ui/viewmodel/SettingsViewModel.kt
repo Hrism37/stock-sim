@@ -2,7 +2,10 @@ package com.stocksim.app.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stocksim.app.core.model.AccountState
 import com.stocksim.app.core.model.AppSettings
+import com.stocksim.app.core.model.Currency
+import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.PriceColorMode
 import com.stocksim.app.data.repo.SettingsRepository
 import com.stocksim.app.data.repo.TradingRepository
@@ -15,6 +18,8 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val providerId: String = "",
+    val account: AccountState = AccountState(cashCny = Money.ZERO, cashUsd = Money.ZERO),
+    val adjusting: Boolean = false,
     val resetting: Boolean = false,
     val confirmReset: Boolean = false,
     val message: String? = null
@@ -38,6 +43,25 @@ class SettingsViewModel(
             settingsRepository.settings.collect { settings ->
                 _uiState.update { it.copy(settings = settings) }
             }
+        }
+        viewModelScope.launch {
+            tradingRepository.observeAccount().collect { account ->
+                _uiState.update { it.copy(account = account) }
+            }
+        }
+    }
+
+    /** 手动调整现金：delta 为正=入金，为负=出金。 */
+    fun adjustCash(currency: Currency, delta: Money) {
+        if (_uiState.value.adjusting) return
+        _uiState.update { it.copy(adjusting = true) }
+        viewModelScope.launch {
+            val message = try {
+                tradingRepository.adjustCash(currency, delta)
+            } catch (error: Exception) {
+                "调整失败：${error.message ?: "未知错误"}"
+            }
+            _uiState.update { it.copy(adjusting = false, message = message) }
         }
     }
 

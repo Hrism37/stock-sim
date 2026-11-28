@@ -13,6 +13,15 @@ object CashLedger {
 
     fun credit(balance: Money, amount: Money): Money = balance + amount
 
-    fun walletOf(currency: Currency, cashCny: Money, cashUsd: Money): Money =
-        if (currency == Currency.USD) cashUsd else cashCny
+    fun walletOf(
+        currency: Currency,
+        cashCny: Money,
+        cashUsd: Money,
+        foreignCash: Map<Currency, Money> = emptyMap()
+    ): Money = when (currency) {
+        Currency.USD -> cashUsd
+        // 历史契约：CNY 与 HKD 共用 CNY 钱包（港股只做行情，不产生 HKD 交易）。
+        Currency.CNY, Currency.HKD -> cashCny
+        else -> foreignCash[currency] ?: Money.ZERO
+    }
 }

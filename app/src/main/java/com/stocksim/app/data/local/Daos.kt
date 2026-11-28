@@ -169,3 +169,18 @@ interface SnapshotDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SnapshotEntity): Long
 }
+
+@Dao
+interface FxTradeDao {
+    @Query("SELECT * FROM fx_trades ORDER BY at DESC, id DESC")
+    fun observeAll(): Flow<List<FxTradeEntity>>
+
+    @Query("SELECT * FROM fx_trades ORDER BY at DESC, id DESC")
+    suspend fun getAll(): List<FxTradeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: FxTradeEntity): Long
+
+    @Query("DELETE FROM fx_trades")
+    suspend fun clear()
+}

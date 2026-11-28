@@ -8,6 +8,8 @@ import com.stocksim.app.core.model.AccountSnapshot
 import com.stocksim.app.core.model.AccountState
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
+import com.stocksim.app.core.model.FxRates
+import com.stocksim.app.core.model.FxTrade
 import com.stocksim.app.core.model.Market
 import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.Order
@@ -21,6 +23,7 @@ import com.stocksim.app.core.rules.MarketRules
 import com.stocksim.app.data.local.AppDatabase
 import com.stocksim.app.data.local.CashLedgerEntity
 import com.stocksim.app.data.local.FillEntity
+import com.stocksim.app.data.local.FxTradeEntity
 import com.stocksim.app.data.local.OrderEntity
 import com.stocksim.app.data.local.PositionEntity
 import com.stocksim.app.data.local.SnapshotEntity
@@ -174,6 +177,10 @@ class TradingRepositoryImpl(
             database.walletDao().upsert(
                 WalletEntity(Currency.USD.name, current.initialCashUsd.minorUnits)
             )
+            listOf(Currency.AUD, Currency.JPY, Currency.GBP).forEach {
+                database.walletDao().upsert(WalletEntity(it.name, 0L))
+            }
+            database.fxTradeDao().clear()
             val stamp = now()
             database.cashLedgerDao().insert(
                 CashLedgerEntity(
@@ -204,6 +211,138 @@ class TradingRepositoryImpl(
     override suspend fun recordSnapshot(snapshot: AccountSnapshot) {
         database.snapshotDao().insert(snapshot.toEntity().copy(id = 0L))
     }
+
+    override suspend fun adjustCash(currency: Currency, delta: Money): String {
+        if (currency == Currency.HKD) return "港元钱包暂不可调整（港股只做行情）"
+        if (delta.isZero) return "调整金额必须大于 0"
+        ensureWallets()
+        val dao = database.walletDao()
+        val before = Money(dao.byCurrency(currency.name)?.cashMinor ?: 0L)
+        val after = before + delta
+        if (after < Money.ZERO) {
+            return "${currency.code} 余额不足：当前 ${before.toDecimalString()}，" +
+                "无法取出 ${delta.unaryMinus().toDecimalString()}"
+        }
+        database.withTransaction {
+            dao.upsert(WalletEntity(currency.name, after.minorUnits))
+            database.cashLedgerDao().insert(
+                CashLedgerEntity(
+                    at = now(),
+                    currency = currency.name,
+                    kind = "CASH_ADJUST",
+                    amountMinor = delta.minorUnits,
+                    balanceAfterMinor = after.minorUnits,
+                    refOrderId = null
+                )
+            )
+        }
+        return if (delta.isPositive) {
+            "已入金 ${delta.toDecimalString()}（${currency.code}）"
+        } else {
+            "已出金 ${delta.unaryMinus().toDecimalString()}（${currency.code}）"
+        }
+    }
+
+    override suspend fun tradeFx(
+        currency: Currency,
+        buy: Boolean,
+        foreignAmount: Money,
+        rates: FxRates
+    ): String {
+        if (currency !in FxRates.FX_CURRENCIES) {
+            return "只支持美元、澳元、日元、英镑与人民币之间的兑换"
+        }
+        if (foreignAmount <= Money.ZERO) return "兑换数量必须大于 0"
+        val rate = rates.rateFor(currency)
+            ?: return "暂无 ${currency.code}/CNY 汇率，请稍后再试（不做 1:1 折算）"
+        val cnyAmount = foreignAmount.timesRate(rate)
+        if (cnyAmount <= Money.ZERO) return "汇率异常，已取消兑换"
+        ensureWallets()
+        return try {
+            var message = "兑换失败"
+            database.withTransaction {
+                val walletDao = database.walletDao()
+                val cny = Money(walletDao.byCurrency(Currency.CNY.name)?.cashMinor ?: 0L)
+                val foreign = Money(walletDao.byCurrency(currency.name)?.cashMinor ?: 0L)
+                val stamp = now()
+                if (buy) {
+                    if (cny < cnyAmount) {
+                        throw IllegalStateException(
+                            "人民币余额不足：需要 ${cnyAmount.toDecimalString()}，" +
+                                "当前 ${cny.toDecimalString()}"
+                        )
+                    }
+                    val cnyAfter = cny - cnyAmount
+                    val foreignAfter = foreign + foreignAmount
+                    walletDao.upsert(WalletEntity(Currency.CNY.name, cnyAfter.minorUnits))
+                    walletDao.upsert(WalletEntity(currency.name, foreignAfter.minorUnits))
+                    database.cashLedgerDao().insert(
+                        CashLedgerEntity(
+                            at = stamp, currency = Currency.CNY.name, kind = "FX_BUY",
+                            amountMinor = -cnyAmount.minorUnits,
+                            balanceAfterMinor = cnyAfter.minorUnits, refOrderId = null
+                        )
+                    )
+                    database.cashLedgerDao().insert(
+                        CashLedgerEntity(
+                            at = stamp, currency = currency.name, kind = "FX_BUY",
+                            amountMinor = foreignAmount.minorUnits,
+                            balanceAfterMinor = foreignAfter.minorUnits, refOrderId = null
+                        )
+                    )
+                    database.fxTradeDao().insert(
+                        FxTrade(
+                            id = 0L, at = stamp, currency = currency, buy = true,
+                            foreignAmount = foreignAmount, cnyAmount = cnyAmount, rate = rate
+                        ).toEntity().copy(id = 0L)
+                    )
+                    message = "已用 ${cnyAmount.toDecimalString()} 买入 " +
+                        "${foreignAmount.toDecimalString()} ${currency.code}"
+                } else {
+                    if (foreign < foreignAmount) {
+                        throw IllegalStateException(
+                            "${currency.code} 余额不足：需要 ${foreignAmount.toDecimalString()}，" +
+                                "当前 ${foreign.toDecimalString()}"
+                        )
+                    }
+                    val foreignAfter = foreign - foreignAmount
+                    val cnyAfter = cny + cnyAmount
+                    walletDao.upsert(WalletEntity(currency.name, foreignAfter.minorUnits))
+                    walletDao.upsert(WalletEntity(Currency.CNY.name, cnyAfter.minorUnits))
+                    database.cashLedgerDao().insert(
+                        CashLedgerEntity(
+                            at = stamp, currency = currency.name, kind = "FX_SELL",
+                            amountMinor = -foreignAmount.minorUnits,
+                            balanceAfterMinor = foreignAfter.minorUnits, refOrderId = null
+                        )
+                    )
+                    database.cashLedgerDao().insert(
+                        CashLedgerEntity(
+                            at = stamp, currency = Currency.CNY.name, kind = "FX_SELL",
+                            amountMinor = cnyAmount.minorUnits,
+                            balanceAfterMinor = cnyAfter.minorUnits, refOrderId = null
+                        )
+                    )
+                    database.fxTradeDao().insert(
+                        FxTrade(
+                            id = 0L, at = stamp, currency = currency, buy = false,
+                            foreignAmount = foreignAmount, cnyAmount = cnyAmount, rate = rate
+                        ).toEntity().copy(id = 0L)
+                    )
+                    message = "已卖出 ${foreignAmount.toDecimalString()} ${currency.code}，" +
+                        "换得 ${cnyAmount.toDecimalString()}"
+                }
+            }
+            message
+        } catch (error: IllegalStateException) {
+            error.message ?: "兑换失败"
+        } catch (error: Exception) {
+            "兑换失败：${error.message ?: "未知错误"}"
+        }
+    }
+
+    override fun observeFxTrades(): Flow<List<FxTrade>> =
+        database.fxTradeDao().observeAll().map { rows -> rows.map { it.toModel() } }
 
     override suspend fun exportCsv(): String {
         val builder = StringBuilder()
@@ -256,6 +395,11 @@ class TradingRepositoryImpl(
             ?.let { Money(it.cashMinor) } ?: defaults.initialCashCny
         val cashUsd = wallets.firstOrNull { it.currency == Currency.USD.name }
             ?.let { Money(it.cashMinor) } ?: defaults.initialCashUsd
+        val foreignCash = FxRates.FX_CURRENCIES.filter { it != Currency.USD }
+            .mapNotNull { currency ->
+                wallets.firstOrNull { it.currency == currency.name }
+                    ?.let { currency to Money(it.cashMinor) }
+            }.toMap()
         val realizedCnyMinor = fills.filter {
             it.side == OrderSide.SELL.name &&
                 it.market == Market.ASHARE.name &&
@@ -269,6 +413,7 @@ class TradingRepositoryImpl(
         return AccountState(
             cashCny = cashCny,
             cashUsd = cashUsd,
+            foreignCash = foreignCash,
             positions = positions.associate { it.toModel().symbol to it.toModel() },
             realizedPnlCny = Money(realizedCnyMinor),
             realizedPnlUsd = Money(realizedUsdMinor),
@@ -280,11 +425,17 @@ class TradingRepositoryImpl(
         val dao = database.walletDao()
         val existing = dao.getAll().map { it.currency }.toSet()
         val defaults = settings.settings.value
-        if (Currency.CNY.name !in existing) {
-            dao.upsert(WalletEntity(Currency.CNY.name, defaults.initialCashCny.minorUnits))
-        }
-        if (Currency.USD.name !in existing) {
-            dao.upsert(WalletEntity(Currency.USD.name, defaults.initialCashUsd.minorUnits))
+        val initial = linkedMapOf(
+            Currency.CNY to defaults.initialCashCny,
+            Currency.USD to defaults.initialCashUsd,
+            Currency.AUD to Money.ZERO,
+            Currency.JPY to Money.ZERO,
+            Currency.GBP to Money.ZERO
+        )
+        initial.forEach { (currency, amount) ->
+            if (currency.name !in existing) {
+                dao.upsert(WalletEntity(currency.name, amount.minorUnits))
+            }
         }
     }
 
@@ -327,6 +478,11 @@ class TradingRepositoryImpl(
         val walletDao = database.walletDao()
         walletDao.upsert(WalletEntity(Currency.CNY.name, account.cashCny.minorUnits))
         walletDao.upsert(WalletEntity(Currency.USD.name, account.cashUsd.minorUnits))
+        FxRates.FX_CURRENCIES.filter { it != Currency.USD }.forEach { currency ->
+            walletDao.upsert(
+                WalletEntity(currency.name, account.cashFor(currency).minorUnits)
+            )
+        }
         val positionDao = database.positionDao()
         val kept = account.positions.keys.map { it.key }.toSet()
         account.positions.values.forEach { positionDao.upsert(it.toEntity()) }

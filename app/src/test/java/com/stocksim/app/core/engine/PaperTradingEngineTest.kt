@@ -297,20 +297,36 @@ class PaperTradingEngineTest {
     }
 
     @Test
-    fun ordersOutsideSessionAreRejected() {
+    fun ordersOutsideSessionBecomePreorders() {
         val closedClock = millis("Asia/Shanghai", 2026, 11, 27, 20, 0)
-        val ashareEngine = engine { closedClock }
-        assertEquals(
-            RejectReason.MARKET_CLOSED,
-            rejected(ashareEngine.placeOrder(ashare, OrderSide.BUY, 100, OrderType.MARKET, null, quote(ashare, 10.00), account())).reason
-        )
+        val ashareResult = engine { closedClock }
+            .placeOrder(ashare, OrderSide.BUY, 100, OrderType.MARKET, null, quote(ashare, 10.00), account())
+        assertTrue("收盘后下单应挂成预约单", ashareResult is OrderResult.Pending)
 
         val preMarketClock = millis("America/New_York", 2026, 11, 27, 8, 30)
-        val usEngine = engine { preMarketClock }
-        assertEquals(
-            RejectReason.MARKET_CLOSED,
-            rejected(usEngine.placeOrder(us, OrderSide.BUY, 1, OrderType.MARKET, null, quote(us, 200.00), account())).reason
+        val usResult = engine { preMarketClock }
+            .placeOrder(us, OrderSide.BUY, 1, OrderType.MARKET, null, quote(us, 200.00), account())
+        assertTrue("盘前下单应挂成预约单", usResult is OrderResult.Pending)
+    }
+
+    @Test
+    fun preorderMarketOrderFillsAtNextOpen() {
+        // 周五收盘后挂单，下周一开盘按最新价整单成交。
+        val closedClock = millis("Asia/Shanghai", 2026, 11, 27, 20, 0)
+        val placed = engine { closedClock }
+            .placeOrder(ashare, OrderSide.BUY, 100, OrderType.MARKET, null, quote(ashare, 10.00), account())
+        val pending = placed as OrderResult.Pending
+
+        val openClock = millis("Asia/Shanghai", 2026, 11, 30, 10, 0)
+        val results = engine { openClock }.evaluatePendingOrders(
+            listOf(pending.order),
+            mapOf(ashare to quote(ashare, 10.50)),
+            account()
         )
+        val filled = results.single() as OrderResult.Filled
+        assertEquals("开盘价成交", Money(1050), filled.order.filledPrice)
+        assertEquals(100, filled.fill.quantity)
+        assertTrue("成交应扣佣金", filled.fill.fee.isPositive)
     }
 
     // ---------- 资金与可卖量 ----------

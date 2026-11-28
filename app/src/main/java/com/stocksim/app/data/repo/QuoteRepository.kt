@@ -2,6 +2,7 @@ package com.stocksim.app.data.repo
 
 import com.stocksim.app.core.model.Candle
 import com.stocksim.app.core.model.Currency
+import com.stocksim.app.core.model.FxRates
 import com.stocksim.app.core.model.KlinePeriod
 import com.stocksim.app.core.model.MinutePoint
 import com.stocksim.app.core.model.Quote
@@ -35,6 +36,9 @@ interface QuoteRepository {
     suspend fun search(keyword: String): ProviderResult<List<Symbol>>
 
     suspend fun fxRate(target: Currency): ProviderResult<BigDecimal>
+
+    /** USD/CNY 与 AUD/CNY 快照，60 秒缓存；取不到返回 null（UI 渲染 "—"）。 */
+    suspend fun fxRates(): FxRates?
 
     /** Index strip on the quotes home page (上证/深成/创业板/道指/纳指/标普). */
     suspend fun indexQuotes(): ProviderResult<List<Quote>>

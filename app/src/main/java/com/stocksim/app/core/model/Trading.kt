@@ -71,6 +71,8 @@ data class PlaceOrderRequest(
 data class AccountState(
     val cashCny: Money,
     val cashUsd: Money,
+    /** USD 之外的各外币现金（AUD / JPY / GBP …），键为币种。 */
+    val foreignCash: Map<Currency, Money> = emptyMap(),
     val positions: Map<Symbol, Position> = emptyMap(),
     val realizedPnlCny: Money = Money.ZERO,
     val realizedPnlUsd: Money = Money.ZERO,
@@ -80,7 +82,19 @@ data class AccountState(
         Currency.CNY -> cashCny
         Currency.USD -> cashUsd
         Currency.HKD -> Money.ZERO
+        else -> foreignCash[currency] ?: Money.ZERO
     }
+
+    fun withCash(currency: Currency, amount: Money): AccountState = when (currency) {
+        Currency.CNY -> copy(cashCny = amount)
+        Currency.USD -> copy(cashUsd = amount)
+        Currency.HKD -> this
+        else -> copy(foreignCash = foreignCash + (currency to amount))
+    }
+
+    val cashAud: Money get() = cashFor(Currency.AUD)
+    val cashJpy: Money get() = cashFor(Currency.JPY)
+    val cashGbp: Money get() = cashFor(Currency.GBP)
 }
 
 /** One end-of-day equity snapshot for the asset curve. */

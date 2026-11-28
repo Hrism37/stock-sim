@@ -26,7 +26,9 @@ class PortfolioCalculator {
         quotes: Map<Symbol, Quote>,
         fxUsdCny: BigDecimal?,
         initialCapitalCny: Money = Money.ZERO,
-        initialCapitalUsd: Money = Money.ZERO
+        initialCapitalUsd: Money = Money.ZERO,
+        /** USD 之外的外币兑人民币汇率（AUD / JPY / GBP …）。 */
+        fxCnyRates: Map<Currency, BigDecimal?> = emptyMap()
     ): PortfolioSummary {
         var marketValueCny = Money.ZERO
         var marketValueUsd = Money.ZERO
@@ -69,12 +71,21 @@ class PortfolioCalculator {
 
         val usdExposure = account.cashUsd + marketValueUsd
         val fxUsable = fxUsdCny != null && fxUsdCny.signum() > 0
+        // 外币现金（USD 之外）逐币种折算；任一有敞口的币种缺汇率，合计就是 "—"。
+        var foreignCny = Money.ZERO
+        var foreignMissing = false
+        for ((currency, cash) in account.foreignCash) {
+            if (cash.isZero) continue
+            val rate = fxCnyRates[currency]?.takeIf { it.signum() > 0 }
+            if (rate == null) foreignMissing = true else foreignCny += cash.timesRate(rate)
+        }
         val totalCny: Money? = when {
             hasHkdExposure -> null
             hasUnpricedCny || hasUnpricedUsd -> null
-            usdExposure.isZero -> account.cashCny + marketValueCny
+            foreignMissing -> null
+            usdExposure.isZero -> account.cashCny + marketValueCny + foreignCny
             !fxUsable -> null
-            else -> account.cashCny + marketValueCny + usdExposure.timesRate(fxUsdCny!!)
+            else -> account.cashCny + marketValueCny + usdExposure.timesRate(fxUsdCny!!) + foreignCny
         }
 
         val initialTotal: Money? = when {
@@ -106,7 +117,9 @@ class PortfolioCalculator {
             realizedPnlUsd = account.realizedPnlUsd,
             totalCny = totalCny,
             totalReturnPercent = totalReturnPercent,
-            fxUsdCny = fxUsdCny
+            fxUsdCny = fxUsdCny,
+            foreignCash = account.foreignCash,
+            fxRates = fxCnyRates
         )
     }
 

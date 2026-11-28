@@ -46,24 +46,21 @@ class PaperTradingEngine(
         val timestamp = now()
         val rules = rulesProvider(symbol.market)
 
-        // 1) 交易时段
-        val session = rules.sessionAt(timestamp)
-        if (!session.acceptsOrders) {
-            return rejected(RejectReason.MARKET_CLOSED, "当前不在${symbol.market.displayName}交易时段，无法${side.label}")
-        }
+        // 1) 交易时段：非交易时段可提前下单，挂成“预约单”，开盘后由 evaluatePendingOrders 触发。
+        val preorder = !rules.sessionAt(timestamp).acceptsOrders
         if (quoteAt.symbol != symbol) {
             return rejected(RejectReason.INVALID_ORDER, "行情与委托标的不一致")
         }
-        // 2) 停牌
-        if (rules.isSuspended(quoteAt)) {
+        // 2) 停牌（预约单在开盘后再校验，收盘后的过期行情不代表停牌）
+        if (!preorder && rules.isSuspended(quoteAt)) {
             return rejected(RejectReason.SUSPENDED, "${quoteAt.name}（${symbol.code}）当前停牌，暂不可${side.label}")
         }
         val quotePrice = Money.fromDouble(quoteAt.latestPrice)
         if (quotePrice <= Money.ZERO) {
             return rejected(RejectReason.NO_QUOTE, "暂无有效行情，无法${side.label}")
         }
-        // 3) 涨跌幅限制：涨停禁买、跌停禁卖
-        when (side) {
+        // 3) 涨跌幅限制：涨停禁买、跌停禁卖（预约单在开盘触发时再判断）
+        if (!preorder) when (side) {
             OrderSide.BUY -> {
                 val limitUp = rules.limitUpPrice(quoteAt.prevClose, symbol, quoteAt.name)
                 if (limitUp != null && quotePrice >= limitUp) {
@@ -99,7 +96,7 @@ class PaperTradingEngine(
         if (side == OrderSide.BUY) {
             val gross = orderPrice * quantity
             val feeTotal = rules.fees(side, gross, feeConfig).total
-            val wallet = CashLedger.walletOf(currency, account.cashCny, account.cashUsd)
+            val wallet = CashLedger.walletOf(currency, account.cashCny, account.cashUsd, account.foreignCash)
             val reserved = reservedCash(currency, pendingOrders, feeConfig)
             val available = wallet - reserved
             val required = gross + feeTotal
@@ -132,7 +129,8 @@ class PaperTradingEngine(
             updatedAt = timestamp
         )
         // 限价单只挂单，等待 evaluatePendingOrders 触发；市价单立即整单成交。
-        if (orderType == OrderType.LIMIT) return OrderResult.Pending(order)
+        // 非交易时段的市价单同样挂成预约单，开盘后按最新价触发。
+        if (orderType == OrderType.LIMIT || preorder) return OrderResult.Pending(order)
         return settle(order, quotePrice, account, rules, feeConfig, timestamp)
     }
 
@@ -158,9 +156,21 @@ class PaperTradingEngine(
             val quote = quotes[order.symbol] ?: continue
             if (!rules.sessionAt(timestamp).acceptsOrders) continue
             if (rules.isSuspended(quote)) continue
-            val limit = order.limitPrice ?: continue
             val marketPrice = Money.fromDouble(quote.latestPrice)
             if (marketPrice <= Money.ZERO) continue
+            // 非交易时段下的市价预约单：开盘后按最新价整单成交。
+            if (order.orderType == OrderType.MARKET) {
+                when (val result = settle(order, marketPrice, working, rules, feeConfig, timestamp)) {
+                    is OrderResult.Filled -> {
+                        working = result.account
+                        results += result
+                    }
+                    is OrderResult.Rejected -> results += result
+                    is OrderResult.Pending -> Unit
+                }
+                continue
+            }
+            val limit = order.limitPrice ?: continue
             val triggered = when (order.side) {
                 OrderSide.BUY -> marketPrice <= limit
                 OrderSide.SELL -> marketPrice >= limit
@@ -199,7 +209,7 @@ class PaperTradingEngine(
         )
         return when (order.side) {
             OrderSide.BUY -> {
-                val wallet = CashLedger.walletOf(currency, account.cashCny, account.cashUsd)
+                val wallet = CashLedger.walletOf(currency, account.cashCny, account.cashUsd, account.foreignCash)
                 val after = CashLedger.debit(wallet, gross + fees.total)
                     ?: return rejected(RejectReason.INSUFFICIENT_CASH, "可用资金不足，无法成交")
                 val existing = account.positions[order.symbol]
@@ -252,7 +262,7 @@ class PaperTradingEngine(
                         updatedAt = timestamp
                     )
                 }
-                val wallet = CashLedger.walletOf(currency, account.cashCny, account.cashUsd)
+                val wallet = CashLedger.walletOf(currency, account.cashCny, account.cashUsd, account.foreignCash)
                 val filledAccount = withRealized(
                     withCash(account, currency, CashLedger.credit(wallet, gross - fees.total))
                         .copy(positions = positions),
@@ -292,16 +302,14 @@ class PaperTradingEngine(
 
     /** 双钱包契约：CNY 与 HKD 共用 CNY 钱包（与 CashLedger.walletOf 的约定一致），USD 独立。 */
     private fun withCash(account: AccountState, currency: Currency, amount: Money): AccountState =
-        when (currency) {
-            Currency.USD -> account.copy(cashUsd = amount)
-            else -> account.copy(cashCny = amount)
-        }
+        account.withCash(currency, amount)
 
     private fun withRealized(account: AccountState, currency: Currency, delta: Money): AccountState =
         when (currency) {
             Currency.CNY -> account.copy(realizedPnlCny = account.realizedPnlCny + delta)
             Currency.USD -> account.copy(realizedPnlUsd = account.realizedPnlUsd + delta)
             Currency.HKD -> account.copy(realizedPnlHkd = account.realizedPnlHkd + delta)
+            else -> account
         }
 
     private fun removeCost(costTotal: Money, quantity: Int, sold: Int): Money {

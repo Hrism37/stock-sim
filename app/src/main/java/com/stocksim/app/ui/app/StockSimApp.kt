@@ -186,6 +186,13 @@ fun StockSimApp() {
             tradeViewModel.consumeMessage()
         }
     }
+    LaunchedEffect(portfolioState.message) {
+        val message = portfolioState.message
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            portfolioViewModel.consumeMessage()
+        }
+    }
     LaunchedEffect(settingsState.message) {
         val message = settingsState.message
         if (message != null) {
@@ -204,7 +211,7 @@ fun StockSimApp() {
 
     val openDetail: (Symbol) -> Unit = { symbol ->
         selectedSymbolKey = symbol.key
-        if (!isExpanded && currentRoute != ROUTE_DETAIL) {
+        if (currentRoute != ROUTE_DETAIL) {
             navController.navigate(ROUTE_DETAIL) { launchSingleTop = true }
         }
     }
@@ -270,47 +277,19 @@ fun StockSimApp() {
                     modifier = Modifier.fillMaxSize()
                 ) {
                     composable(ROUTE_QUOTES) {
-                        if (isExpanded) {
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                QuotesScreen(
-                                    state = quotesState,
-                                    onRefresh = { quotesViewModel.refresh() },
-                                    onOpenDetail = openDetail,
-                                    onRemove = { symbol -> quotesViewModel.removeFromWatchlist(symbol) },
-                                    onOpenSearch = openSearch,
-                                    pagePadding = pagePadding,
-                                    showSearchFab = false,
-                                    modifier = Modifier.width(listPaneWidth)
-                                )
-                                VerticalDivider(color = Outline)
-                                DetailRoute(
-                                    state = detailState,
-                                    tradeState = tradeState,
-                                    pagePadding = pagePadding,
-                                    inlineOrderPanel = inlineOrderPanel,
-                                    orderPanelWidth = orderPanelWidth,
-                                    onPlaceOrder = onPlaceOrder,
-                                    onSelectTab = { tab -> detailViewModel.setTab(tab) },
-                                    onMoreHistory = { detailViewModel.loadMoreHistory() },
-                                    onRefresh = { detailViewModel.refresh() },
-                                    onBack = null,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        } else {
-                            QuotesScreen(
-                                state = quotesState,
-                                onRefresh = { quotesViewModel.refresh() },
-                                onOpenDetail = openDetail,
-                                onRemove = { symbol -> quotesViewModel.removeFromWatchlist(symbol) },
-                                onOpenSearch = openSearch,
-                                pagePadding = pagePadding,
-                                showSearchFab = true
-                            )
-                        }
+                        // 宽屏：点“行情”只显示列表（单栏）；点“详情”才展开主从双栏。
+                        QuotesScreen(
+                            state = quotesState,
+                            onRefresh = { quotesViewModel.refresh() },
+                            onOpenDetail = openDetail,
+                            onRemove = { symbol -> quotesViewModel.removeFromWatchlist(symbol) },
+                            onOpenSearch = openSearch,
+                            pagePadding = pagePadding,
+                            showSearchFab = true
+                        )
                     }
                     composable(ROUTE_DETAIL) {
-                        if (isMedium) {
+                        if (isExpanded || isMedium) {
                             Row(modifier = Modifier.fillMaxSize()) {
                                 QuotesScreen(
                                     state = quotesState,
@@ -318,23 +297,31 @@ fun StockSimApp() {
                                     onOpenDetail = openDetail,
                                     onRemove = { symbol -> quotesViewModel.removeFromWatchlist(symbol) },
                                     onOpenSearch = openSearch,
-                                    pagePadding = 12.dp,
+                                    pagePadding = if (isExpanded) pagePadding else 12.dp,
                                     showSearchFab = false,
-                                    modifier = Modifier.weight(0.4f)
+                                    modifier = if (isExpanded) {
+                                        Modifier.width(listPaneWidth)
+                                    } else {
+                                        Modifier.weight(0.4f)
+                                    }
                                 )
                                 VerticalDivider(color = Outline)
                                 DetailRoute(
                                     state = detailState,
                                     tradeState = tradeState,
                                     pagePadding = pagePadding,
-                                    inlineOrderPanel = false,
+                                    inlineOrderPanel = isExpanded,
                                     orderPanelWidth = orderPanelWidth,
                                     onPlaceOrder = onPlaceOrder,
                                     onSelectTab = { tab -> detailViewModel.setTab(tab) },
                                     onMoreHistory = { detailViewModel.loadMoreHistory() },
                                     onRefresh = { detailViewModel.refresh() },
-                                    onBack = { navController.popBackStack() },
-                                    modifier = Modifier.weight(0.6f)
+                                    onBack = if (isMedium) {
+                                        { navController.popBackStack() }
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         } else {
@@ -342,15 +329,13 @@ fun StockSimApp() {
                                 state = detailState,
                                 tradeState = tradeState,
                                 pagePadding = pagePadding,
-                                inlineOrderPanel = isExpanded,
+                                inlineOrderPanel = false,
                                 orderPanelWidth = orderPanelWidth,
                                 onPlaceOrder = onPlaceOrder,
                                 onSelectTab = { tab -> detailViewModel.setTab(tab) },
                                 onMoreHistory = { detailViewModel.loadMoreHistory() },
                                 onRefresh = { detailViewModel.refresh() },
-                                onBack = if (isExpanded) null else {
-                                    { navController.popBackStack() }
-                                },
+                                onBack = { navController.popBackStack() },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -372,6 +357,9 @@ fun StockSimApp() {
                                 state = portfolioState,
                                 onSelectRange = { range -> portfolioViewModel.setRange(range) },
                                 onRefresh = { portfolioViewModel.refresh() },
+                                onFxTrade = { currency, buy, amountText ->
+                                    portfolioViewModel.tradeFx(currency, buy, amountText)
+                                },
                                 pagePadding = pagePadding,
                                 twoColumn = isExpanded
                             )
@@ -391,6 +379,9 @@ fun StockSimApp() {
                                 onCancelReset = { settingsViewModel.cancelReset() },
                                 onConfirmReset = { settingsViewModel.resetAccount() },
                                 onExport = { settingsViewModel.prepareExport() },
+                                onAdjustCash = { currency, delta ->
+                                    settingsViewModel.adjustCash(currency, delta)
+                                },
                                 pagePadding = pagePadding
                             )
                         }
