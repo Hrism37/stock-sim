@@ -421,3 +421,21 @@ data class FxKlineEntity(
     val volume: Long,
     val fetchedAt: Long
 )
+
+/* ---------------- 价格触发线（买入线 / 止损线 / 止盈线） ---------------- */
+
+@Entity(tableName = "conditional_orders")
+data class ConditionalOrderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val symbolKey: String,
+    val market: String,
+    val code: String,
+    val type: String,
+    /** 触发价以十进制定点字符串保存：外汇 5 位、日元对 3 位小数不能被 Double 抹平。 */
+    val triggerPrice: String,
+    val quantity: Int,
+    val status: String,
+    val note: String?,
+    val createdAt: Long,
+    val triggeredAt: Long?
+)

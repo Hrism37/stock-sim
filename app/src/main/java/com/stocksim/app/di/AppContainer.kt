@@ -4,6 +4,7 @@ import android.content.Context
 import com.stocksim.app.core.engine.PaperTradingEngine
 import com.stocksim.app.core.model.Market
 import com.stocksim.app.core.rules.AshareRules
+import com.stocksim.app.core.rules.FxRules
 import com.stocksim.app.core.rules.HkRules
 import com.stocksim.app.core.rules.MarketRules
 import com.stocksim.app.core.rules.UsRules
@@ -11,7 +12,10 @@ import com.stocksim.app.data.local.AppDatabase
 import com.stocksim.app.data.local.SettingsStore
 import com.stocksim.app.data.local.toModel
 import com.stocksim.app.data.provider.FallbackQuoteProvider
+import com.stocksim.app.data.provider.ProviderResult
 import com.stocksim.app.data.provider.TencentQuoteProvider
+import com.stocksim.app.data.repo.ConditionalOrderRepository
+import com.stocksim.app.data.repo.ConditionalOrderRepositoryImpl
 import com.stocksim.app.data.repo.QuoteRepository
 import com.stocksim.app.data.repo.QuoteRepositoryImpl
 import com.stocksim.app.data.repo.SettingsRepository
@@ -21,6 +25,7 @@ import com.stocksim.app.data.repo.TradingRepositoryImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -45,7 +50,9 @@ class AppContainer(private val context: Context) {
     private val rules: Map<Market, MarketRules> = mapOf(
         Market.ASHARE to AshareRules(),
         Market.US to UsRules(),
-        Market.HK to HkRules()
+        Market.HK to HkRules(),
+        // 外汇 24 小时连续、周日晚至周五晚；规则独立，不污染股票侧。
+        Market.FX to FxRules()
     )
 
     private val tencentProvider: TencentQuoteProvider by lazy { TencentQuoteProvider() }
@@ -76,6 +83,41 @@ class AppContainer(private val context: Context) {
         }
     }
 
+    /**
+     * 价格触发线仓库。创建时启动后台巡检：按当前交易时段决定节奏（外汇 30 秒 / 股票按设置），
+     * 命中即刻用与手动下单相同的引擎路径成交。
+     */
+    val conditionalOrderRepository: ConditionalOrderRepository by lazy {
+        ConditionalOrderRepositoryImpl(
+            database = database,
+            tradingRepository = tradingRepository
+        ).also { startConditionalOrderWatcher(it) }
+    }
+
+    private fun startConditionalOrderWatcher(repository: ConditionalOrderRepository) {
+        applicationScope.launch {
+            while (true) {
+                val symbols = runCatching { repository.activeSymbols() }.getOrDefault(emptyList())
+                val interval = quoteRepository.currentPollIntervalMillis()
+                if (symbols.isEmpty() || interval <= 0L) {
+                    delay(WAITER_IDLE_MILLIS)
+                    continue
+                }
+                delay(interval)
+                val quotes = runCatching {
+                    when (val result = quoteRepository.quotes(symbols, force = false)) {
+                        is ProviderResult.Success -> result.data
+                        is ProviderResult.Stale -> result.data
+                        else -> emptyMap()
+                    }
+                }.getOrDefault(emptyMap())
+                if (quotes.isNotEmpty()) {
+                    runCatching { repository.evaluate(quotes) }
+                }
+            }
+        }
+    }
+
     val tradingRepository: TradingRepository by lazy {
         TradingRepositoryImpl(
             database = database,
@@ -86,5 +128,9 @@ class AppContainer(private val context: Context) {
             settings = settingsRepository,
             rules = rules
         )
+    }
+
+    private companion object {
+        const val WAITER_IDLE_MILLIS = 60_000L
     }
 }

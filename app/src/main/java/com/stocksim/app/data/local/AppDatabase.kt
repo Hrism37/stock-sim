@@ -20,9 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SnapshotEntity::class,
         FxTradeEntity::class,
         FxQuoteEntity::class,
-        FxKlineEntity::class
+        FxKlineEntity::class,
+        ConditionalOrderEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun fxTradeDao(): FxTradeDao
     abstract fun fxQuoteDao(): FxQuoteDao
     abstract fun fxKlineDao(): FxKlineDao
+    abstract fun conditionalOrderDao(): ConditionalOrderDao
 
     companion object {
         const val NAME = "stock_sim.db"
@@ -85,9 +87,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v3 → v4：新增价格触发线（买入线 / 止损线 / 止盈线）表。 */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `conditional_orders` ("
+                        + "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "
+                        + "`symbolKey` TEXT NOT NULL, "
+                        + "`market` TEXT NOT NULL, "
+                        + "`code` TEXT NOT NULL, "
+                        + "`type` TEXT NOT NULL, "
+                        + "`triggerPrice` TEXT NOT NULL, "
+                        + "`quantity` INTEGER NOT NULL, "
+                        + "`status` TEXT NOT NULL, "
+                        + "`note` TEXT, "
+                        + "`createdAt` INTEGER NOT NULL, "
+                        + "`triggeredAt` INTEGER)"
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

@@ -214,3 +214,30 @@ interface FxKlineDao {
     @Query("DELETE FROM fx_klines WHERE pair = :pair AND period = :period")
     suspend fun clear(pair: String, period: String)
 }
+
+@Dao
+interface ConditionalOrderDao {
+    @Query("SELECT * FROM conditional_orders ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<ConditionalOrderEntity>>
+
+    @Query("SELECT * FROM conditional_orders WHERE status = 'ACTIVE'")
+    suspend fun active(): List<ConditionalOrderEntity>
+
+    @Query("SELECT * FROM conditional_orders ORDER BY createdAt DESC")
+    suspend fun getAll(): List<ConditionalOrderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: ConditionalOrderEntity): Long
+
+    @Query("DELETE FROM conditional_orders WHERE symbolKey = :symbolKey")
+    suspend fun deleteForSymbol(symbolKey: String)
+
+    @Query("DELETE FROM conditional_orders WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    @Query("UPDATE conditional_orders SET status = :status, triggeredAt = :triggeredAt WHERE id = :id")
+    suspend fun markStatus(id: Long, status: String, triggeredAt: Long?)
+
+    @Query("DELETE FROM conditional_orders")
+    suspend fun clear()
+}
