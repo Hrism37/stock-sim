@@ -9,11 +9,23 @@ plugins {
 }
 
 // Release signing material is never committed. See tools/gen-keystore.sh.
+// Locally the values come from keystore.properties; on CI they come from GitHub
+// Secrets exposed as environment variables (see .github/workflows/android.yml).
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
 }
-val hasSigningConfig = keystorePropsFile.exists() && keystoreProps.getProperty("storeFile") != null
+
+fun envOrNull(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val signingStoreFile = keystoreProps.getProperty("storeFile") ?: envOrNull("KEYSTORE_PATH")
+val signingStorePassword = keystoreProps.getProperty("storePassword") ?: envOrNull("KEYSTORE_PASSWORD")
+val signingKeyAlias = keystoreProps.getProperty("keyAlias") ?: envOrNull("KEY_ALIAS")
+val signingKeyPassword = keystoreProps.getProperty("keyPassword") ?: envOrNull("KEY_PASSWORD")
+val hasSigningConfig = signingStoreFile != null &&
+    signingStorePassword != null &&
+    signingKeyAlias != null &&
+    signingKeyPassword != null
 
 android {
     namespace = "com.stocksim.app"
@@ -24,8 +36,8 @@ android {
         applicationId = "com.stocksim.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         vectorDrawables { useSupportLibrary = true }
         resourceConfigurations += listOf("zh", "en")
     }
@@ -33,10 +45,10 @@ android {
     signingConfigs {
         if (hasSigningConfig) {
             create("release") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+                storeFile = rootProject.file(signingStoreFile!!)
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
             }
         }
     }
@@ -83,7 +95,8 @@ tasks.configureEach {
         doFirst {
             if (!hasSigningConfig) {
                 throw GradleException(
-                    "缺少 release 签名：请在项目根目录创建 keystore.properties（参考 tools/gen-keystore.sh）。" +
+                    "缺少 release 签名：请创建 keystore.properties（参考 tools/gen-keystore.sh），" +
+                        "或在 CI 中提供 KEYSTORE_PATH/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD 环境变量。" +
                         "仓库中不包含也不允许提交任何私钥。"
                 )
             }

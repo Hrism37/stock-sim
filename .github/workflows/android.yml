@@ -28,11 +28,36 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      - name: Prepare release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/stock-sim-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$KEY_ALIAS"
+              echo "KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "release signing material ready"
+          else
+            echo "::warning::没有配置签名 Secrets，本次只会产出 debug APK"
+          fi
+
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Assemble signed release APK
+        if: env.KEYSTORE_PATH != ''
+        run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Upload test report
         if: always()
@@ -42,12 +67,14 @@ jobs:
           path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: warn
 
-      - name: Upload debug APK
+      - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: app-apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
       - name: Resolve version
@@ -64,8 +91,15 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           TAG="v$VERSION"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          SIGNED_NOTE="release 签名"
+          if [ ! -f "$APK" ]; then
+            APK="app/build/outputs/apk/debug/app-debug.apk"
+            SIGNED_NOTE="debug 签名"
+          fi
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" \
               --title "$TAG 模拟股票（stock-sim）" \
-              --notes "GitHub 云构建产物：app-debug.apk（debug 签名，仅供学习与模拟练习）。安装前请在系统设置里允许安装未知来源应用。"
-          gh release upload "$TAG" app/build/outputs/apk/debug/app-debug.apk --clobber
+              --notes "GitHub 云构建产物：stock-sim-${VERSION}.apk（$SIGNED_NOTE，仅供学习与模拟练习）。安装前请在系统设置里允许安装未知来源应用。"
+          gh release upload "$TAG" "$APK#stock-sim-$VERSION.apk" --clobber
+          echo "uploaded $APK as stock-sim-$VERSION.apk"

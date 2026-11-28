@@ -45,11 +45,13 @@
 ./gradlew :app:assembleDebug
 ```
 
-Android Studio 直接打开根目录即可运行；CI（`.github/workflows/android.yml`）在 push / PR 到 `main` 时跑单测与 Debug 打包，并上传测试报告与 APK 构建产物。
+Android Studio 直接打开根目录即可运行；CI（`.github/workflows/android.yml`）在 push / PR 到 `main` 时跑单测，并在配置了签名 Secrets 时打包 **签名 release APK**（未配置时退回 debug APK），上传测试报告与 APK 构建产物。
 
-不想本地构建？每次 push 到 `main`，GitHub Actions 会云构建并把 APK 发布到 [Releases](https://github.com/Hrism37/stock-sim/releases)：下载 `app-debug.apk` 直接安装即可（debug 签名，仅供学习与模拟练习）。
+不想本地构建？每次 push 到 `main`，GitHub Actions 会云构建并把 APK 发布到 [Releases](https://github.com/Hrism37/stock-sim/releases)：下载 `stock-sim-<版本>.apk` 直接安装即可（仅供学习与模拟练习）。
 
 Release 签名：仓库不包含任何私钥。本地执行 `tools/gen-keystore.sh` 生成 keystore 与 `keystore.properties`（均被 `.gitignore` 忽略），随后 `./gradlew :app:assembleRelease`；缺少签名配置时 release 任务会明确失败而不是产出未签名包。
+
+云端签名（可选）：把 `tools/gen-keystore.sh` 生成的 `stock-sim-release.jks` 以 base64 存进仓库 Secrets（`KEYSTORE_BASE64`），再配置 `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`，CI 会把它解码到临时目录并用环境变量 `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` 签名 release 包；没配这些 Secrets 时 CI 自动退回 debug 包。
 
 ## Adaptive Layout（断点 → 布局）
 

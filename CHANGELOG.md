@@ -2,6 +2,12 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.1] - 2026-11-28
+
+### 变更
+- GitHub Actions 云构建改为通过仓库 Secrets 解码 keystore，产出 **release 签名** APK 并发布到 Releases（资产名 `stock-sim-<版本>.apk`）；未配置 Secrets 时自动退回 debug 包。
+- `app/build.gradle.kts` 签名配置支持环境变量 `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`，本地仍走 `keystore.properties`。
+
 ## [0.2.0] - 2026-11-28
 
 ### 新增
