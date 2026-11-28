@@ -15,3 +15,12 @@ keystore.properties
 *.jks
 # Local tooling output
 .kotlin/
+
+# Python auto_trader 运行产物
+tools/auto_trader/__pycache__/
+tools/auto_trader/tests/__pycache__/
+tools/auto_trader/config.json
+tools/auto_trader/state.json
+tools/auto_trader/trades.csv
+tools/auto_trader/equity.csv
+tools/auto_trader/report.md

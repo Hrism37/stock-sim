@@ -1,0 +1,37 @@
+{
+  "initialCash": "100000",
+  "fxLeverage": 30,
+  "fxSpreadPips": "1.5",
+  "fxCommissionPerLot": "0",
+  "fxLots": "1",
+  "fxContractSize": 100000,
+  "ashareCommissionRate": "0.00025",
+  "ashareMinCommission": "5",
+  "stampDutyRate": "0.0005",
+  "transferFeeRate": "0.00001",
+  "usCommissionRate": "0",
+  "usMinCommission": "0",
+  "instruments": [
+    {
+      "code": "sh600519",
+      "buyLine": "1450",
+      "stopLoss": "1380",
+      "takeProfit": "1600",
+      "shares": 100
+    },
+    {
+      "code": "usAAPL",
+      "buyLine": "220",
+      "stopLoss": "200",
+      "takeProfit": "260",
+      "shares": 1
+    },
+    {
+      "code": "USDJPY",
+      "buyLine": "150.00",
+      "stopLoss": "148.50",
+      "takeProfit": "153.00",
+      "lots": "1"
+    }
+  ]
+}
