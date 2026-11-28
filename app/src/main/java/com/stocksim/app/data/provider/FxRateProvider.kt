@@ -29,7 +29,8 @@ object FxRateProvider {
 
     /** 除 USD 之外要抓取的币种（USD/CNY 本身也由这些响应得出）。 */
     private val SYMBOLS: List<Currency> = listOf(
-        Currency.CNY, Currency.AUD, Currency.JPY, Currency.GBP
+        Currency.CNY, Currency.AUD, Currency.JPY, Currency.GBP,
+        Currency.EUR, Currency.CHF, Currency.HKD
     )
     private val SYMBOL_LIST: String = SYMBOLS.joinToString(",") { it.code }
 

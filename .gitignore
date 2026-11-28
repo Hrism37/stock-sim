@@ -14,5 +14,4 @@ keystore.properties
 *.keystore
 *.jks
 # Local tooling output
-/app/schemas/
 .kotlin/

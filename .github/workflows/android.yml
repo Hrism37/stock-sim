@@ -49,6 +49,15 @@ jobs:
             echo "::warning::没有配置签名 Secrets，本次只会产出 debug APK"
           fi
 
+      - name: Verify Room schema is committed
+        run: |
+          set -euo pipefail
+          schemas=$(find app/schemas -name '*.json' -size +1k | wc -l)
+          echo "found $schemas schema json file(s)"
+          if [ "$schemas" -lt 1 ]; then
+            echo "Room schema 未导出或未提交（G-1 要求 app/schemas/*.json 进仓库）" >&2
+            exit 1
+          fi
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 

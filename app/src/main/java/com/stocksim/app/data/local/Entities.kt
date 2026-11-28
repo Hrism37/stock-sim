@@ -385,3 +385,39 @@ fun FxTrade.toEntity(): FxTradeEntity = FxTradeEntity(
     cnyMinor = cnyAmount.minorUnits,
     rate = rate.stripTrailingZeros().toPlainString()
 )
+
+/* ---------------- 外汇行情缓存（第 8 轮） ---------------- */
+
+/** 外汇对最新报价缓存。pair 如 "USDJPY"；mid 为中间价，bid/ask 由点差派生后落库。 */
+@Entity(tableName = "fx_quotes")
+data class FxQuoteEntity(
+    @PrimaryKey val pair: String,
+    val base: String,
+    val quote: String,
+    val displayName: String,
+    val mid: Double,
+    val prevClose: Double,
+    val bid: Double,
+    val ask: Double,
+    val changePercent: Double,
+    val timestampMillis: Long,
+    val fetchedAt: Long
+)
+
+/** 外汇 K 线缓存：每个 (pair, period, date) 一行，重复写入用 REPLACE。 */
+@Entity(
+    tableName = "fx_klines",
+    indices = [Index(value = ["pair", "period", "date"], unique = true)]
+)
+data class FxKlineEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val pair: String,
+    val period: String,
+    val date: String,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val volume: Long,
+    val fetchedAt: Long
+)

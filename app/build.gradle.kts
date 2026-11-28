@@ -104,6 +104,11 @@ tasks.configureEach {
     }
 }
 
+// Room schema JSON 提交进仓库（G-1），CI 会校验该目录非空。
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.core.ktx)

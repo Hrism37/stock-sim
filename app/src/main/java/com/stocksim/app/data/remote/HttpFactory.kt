@@ -19,10 +19,16 @@ import java.util.concurrent.TimeUnit
  */
 object HttpFactory {
 
-    /** Public endpoints reject some default clients, so a browser-like UA is sent. */
+    /**
+     * 统一桌面 Chrome UA。
+     *
+     * 第 6 轮实测：Yahoo chart 对外汇货币对（如 USDJPY=X）在移动 UA 下连续返回 429
+     * （`Too Many Requests`，19 字节响应体），换桌面 UA + 3 秒间隔后全部 200。
+     * 腾讯行情接口对桌面 UA 同样正常，因此全仓统一这一个 UA，避免两套客户端。
+     */
     private const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
-            "Chrome/126.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/126.0.0.0 Safari/537.36"
 
     private const val CONNECT_TIMEOUT_SECONDS = 8L
     private const val READ_TIMEOUT_SECONDS = 10L

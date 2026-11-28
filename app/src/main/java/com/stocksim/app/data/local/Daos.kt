@@ -184,3 +184,33 @@ interface FxTradeDao {
     @Query("DELETE FROM fx_trades")
     suspend fun clear()
 }
+
+@Dao
+interface FxQuoteDao {
+    @Query("SELECT * FROM fx_quotes ORDER BY pair ASC")
+    fun observeAll(): Flow<List<FxQuoteEntity>>
+
+    @Query("SELECT * FROM fx_quotes ORDER BY pair ASC")
+    suspend fun getAll(): List<FxQuoteEntity>
+
+    @Query("SELECT * FROM fx_quotes WHERE pair = :pair")
+    suspend fun get(pair: String): FxQuoteEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<FxQuoteEntity>)
+
+    @Query("DELETE FROM fx_quotes")
+    suspend fun clear()
+}
+
+@Dao
+interface FxKlineDao {
+    @Query("SELECT * FROM fx_klines WHERE pair = :pair AND period = :period ORDER BY date ASC")
+    suspend fun get(pair: String, period: String): List<FxKlineEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<FxKlineEntity>)
+
+    @Query("DELETE FROM fx_klines WHERE pair = :pair AND period = :period")
+    suspend fun clear(pair: String, period: String)
+}
