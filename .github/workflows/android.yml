@@ -11,6 +11,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,3 +49,14 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
+
+      - name: Publish APK to GitHub Release
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view v0.1.0 >/dev/null 2>&1 || \
+            gh release create v0.1.0 \
+              --title "v0.1.0 模拟股票（stock-sim）" \
+              --notes "GitHub 云构建产物：app-debug.apk（debug 签名，仅供学习与模拟练习）。安装前请在系统设置里允许安装未知来源应用。"
+          gh release upload v0.1.0 app/build/outputs/apk/debug/app-debug.apk --clobber
