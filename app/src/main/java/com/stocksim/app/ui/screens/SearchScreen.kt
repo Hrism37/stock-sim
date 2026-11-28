@@ -278,4 +278,5 @@ private fun marketHint(market: Market): String = when (market) {
     Market.ASHARE -> "A股 · 模拟交易"
     Market.US -> "美股 · 模拟交易"
     Market.HK -> "港股 · 仅行情"
+    Market.FX -> "外汇 · 保证金"
 }

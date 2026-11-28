@@ -1,6 +1,7 @@
 package com.stocksim.app.core.engine
 
 import com.stocksim.app.core.model.AccountState
+import com.stocksim.app.core.model.Cash
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.Position
@@ -77,7 +78,7 @@ class PortfolioCalculator {
         for ((currency, cash) in account.foreignCash) {
             if (cash.isZero) continue
             val rate = fxCnyRates[currency]?.takeIf { it.signum() > 0 }
-            if (rate == null) foreignMissing = true else foreignCny += cash.timesRate(rate)
+            if (rate == null) foreignMissing = true else foreignCny += Cash(currency, cash).toCny(rate)
         }
         val totalCny: Money? = when {
             hasHkdExposure -> null

@@ -21,6 +21,9 @@ data class FxRates(
     val audCny: BigDecimal? get() = rateFor(Currency.AUD)
     val jpyCny: BigDecimal? get() = rateFor(Currency.JPY)
     val gbpCny: BigDecimal? get() = rateFor(Currency.GBP)
+    val eurCny: BigDecimal? get() = rateFor(Currency.EUR)
+    val chfCny: BigDecimal? get() = rateFor(Currency.CHF)
+    val hkdCny: BigDecimal? get() = rateFor(Currency.HKD)
 
     fun rateText(currency: Currency): String {
         val rate = rateFor(currency) ?: return "—"
@@ -30,7 +33,8 @@ data class FxRates(
     companion object {
         /** 可兑换的外币（顺序即 UI 展示顺序）。 */
         val FX_CURRENCIES: List<Currency> = listOf(
-            Currency.USD, Currency.AUD, Currency.JPY, Currency.GBP
+            Currency.USD, Currency.EUR, Currency.JPY, Currency.GBP,
+            Currency.HKD, Currency.CHF, Currency.AUD
         )
     }
 }

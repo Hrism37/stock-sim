@@ -87,6 +87,8 @@ object TencentQuoteParsing {
             Market.ASHARE -> parseAshareQuote(symbol, fields, fetchedAt)
             Market.US -> parseUsQuote(symbol, fields, fetchedAt)
             Market.HK -> parseHkQuote(symbol, fields, fetchedAt)
+            // 腾讯源不提供外汇行情，外汇走 FxQuoteProvider（第 8 轮）
+            Market.FX -> ParseResult.Err("腾讯源不提供外汇行情")
         }
 
     /** A股：下标固定，见 [AshareQuoteFields]；成交量单位为手，转成股。 */

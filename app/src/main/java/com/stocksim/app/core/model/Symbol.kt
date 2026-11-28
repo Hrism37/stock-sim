@@ -18,6 +18,7 @@ data class Symbol(val market: Market, val code: String) {
     fun providerCodes(tier: ProviderCodeTier): List<String> = when (market) {
         Market.ASHARE -> listOf(asharePrefix(code) + code)
         Market.HK -> listOf("hk" + code.padStart(5, '0'))
+        Market.FX -> listOf(code.lowercase())
         Market.US -> when (tier) {
             ProviderCodeTier.REALTIME -> listOf("us" + code.uppercase())
             ProviderCodeTier.KLINE -> {
@@ -27,6 +28,13 @@ data class Symbol(val market: Market, val code: String) {
             }
         }
     }
+
+    /** 外汇标的（仅 Market.FX 有值）；非法货币对返回 null，不崩。 */
+    val fxInstrument: FxInstrument? get() = FxInstruments.fromSymbolOrNull(this)
+
+    val baseCurrency: Currency? get() = fxInstrument?.base
+
+    val quoteCurrency: Currency? get() = fxInstrument?.quote
 
     /** Stable UI identity, e.g. "ASHARE:600519". */
     val key: String get() = "${market.name.lowercase()}:$code"

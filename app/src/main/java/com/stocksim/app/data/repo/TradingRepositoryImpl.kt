@@ -6,6 +6,7 @@ import com.stocksim.app.core.engine.PaperTradingEngine
 import com.stocksim.app.core.engine.RejectReason
 import com.stocksim.app.core.model.AccountSnapshot
 import com.stocksim.app.core.model.AccountState
+import com.stocksim.app.core.model.Cash
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
 import com.stocksim.app.core.model.FxRates
@@ -255,7 +256,8 @@ class TradingRepositoryImpl(
         if (foreignAmount <= Money.ZERO) return "兑换数量必须大于 0"
         val rate = rates.rateFor(currency)
             ?: return "暂无 ${currency.code}/CNY 汇率，请稍后再试（不做 1:1 折算）"
-        val cnyAmount = foreignAmount.timesRate(rate)
+        // 按币种小数位折算（JPY scale=0，不能直接 timesRate 按分处理）
+        val cnyAmount = Cash(currency, foreignAmount).toCny(rate)
         if (cnyAmount <= Money.ZERO) return "汇率异常，已取消兑换"
         ensureWallets()
         return try {

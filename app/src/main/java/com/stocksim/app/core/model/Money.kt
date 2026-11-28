@@ -94,8 +94,10 @@ object MoneyFormat {
     private val symbols = DecimalFormatSymbols(Locale.US)
 
     fun format(amount: Money, currency: Currency? = null, showSymbol: Boolean = true): String {
-        val df = DecimalFormat("#,##0.00", symbols)
-        val body = df.format(amount.toBigDecimal())
+        val decimals = currency?.minorUnitScale ?: 2
+        val pattern = if (decimals <= 0) "#,##0" else "#,##0." + "0".repeat(decimals)
+        val df = DecimalFormat(pattern, symbols)
+        val body = df.format(BigDecimal.valueOf(amount.minorUnits, decimals))
         return if (showSymbol && currency != null) "${currency.symbol}$body" else body
     }
 

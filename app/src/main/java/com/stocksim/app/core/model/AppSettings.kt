@@ -16,7 +16,9 @@ data class FeeConfig(
     val usMinCommission: Money = Money.ZERO,
     val hkCommissionRate: BigDecimal = BigDecimal("0.00025"),
     val hkMinCommission: Money = Money(5_000), // HK$50 placeholder
-    val hkStampDutyRate: BigDecimal = BigDecimal("0.001")
+    val hkStampDutyRate: BigDecimal = BigDecimal("0.001"),
+    /** 外汇每标准手固定佣金（点差已含在 ask/bid 里，默认 0）。 */
+    val fxCommissionPerLot: Money = Money.ZERO
 )
 
 data class AppSettings(

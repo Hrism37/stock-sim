@@ -46,6 +46,8 @@ fun pricePaletteFor(mode: PriceColorMode, market: Market?): PricePalette = when 
     PriceColorMode.AUTO_BY_MARKET -> when (market) {
         Market.ASHARE, Market.HK, null -> PricePalette(RedUp, GreenUp)
         Market.US -> PricePalette(GreenUp, RedUp)
+        // 外汇国际惯例默认绿涨红跌（仍受设置的配色模式控制）
+        Market.FX -> PricePalette(GreenUp, RedUp)
     }
 }
 

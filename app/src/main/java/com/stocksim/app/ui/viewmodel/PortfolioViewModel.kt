@@ -232,12 +232,7 @@ class PortfolioViewModel(
                     initialCapitalCny,
                     initialCapitalUsd,
                     fxCnyRates = state.fxRates?.let { rates ->
-                        mapOf(
-                            Currency.AUD to rates.audCny,
-                            Currency.JPY to rates.jpyCny,
-                            Currency.GBP to rates.gbpCny,
-                            Currency.USD to rates.usdCny
-                        )
+                        FxRates.FX_CURRENCIES.associateWith { rates.rateFor(it) }
                     } ?: emptyMap()
                 )
             }.getOrNull()

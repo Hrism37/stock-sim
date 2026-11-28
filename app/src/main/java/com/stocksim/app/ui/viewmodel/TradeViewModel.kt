@@ -53,6 +53,7 @@ data class TradeUiState(
         Market.ASHARE -> ashareLotSize.coerceAtLeast(1)
         Market.HK -> hkLotSize.coerceAtLeast(1)
         Market.US -> 1
+        Market.FX -> 1
     }
 }
 

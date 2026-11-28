@@ -48,6 +48,7 @@ class PaperTradingEngineTest {
                     Market.ASHARE -> AshareRules()
                     Market.US -> UsRules(now = now)
                     Market.HK -> HkRules(now = now)
+                    Market.FX -> com.stocksim.app.core.rules.FxRules(now = now)
                 }
             },
             feeConfigProvider = { FeeConfig() },
