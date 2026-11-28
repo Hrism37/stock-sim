@@ -101,5 +101,7 @@ jobs:
             gh release create "$TAG" \
               --title "$TAG 模拟股票（stock-sim）" \
               --notes "GitHub 云构建产物：stock-sim-${VERSION}.apk（$SIGNED_NOTE，仅供学习与模拟练习）。安装前请在系统设置里允许安装未知来源应用。"
-          gh release upload "$TAG" "$APK#stock-sim-$VERSION.apk" --clobber
+          NAMED_APK="$RUNNER_TEMP/stock-sim-$VERSION.apk"
+          cp "$APK" "$NAMED_APK"
+          gh release upload "$TAG" "$NAMED_APK" --clobber
           echo "uploaded $APK as stock-sim-$VERSION.apk"
