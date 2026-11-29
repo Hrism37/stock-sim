@@ -2,7 +2,9 @@ package com.stocksim.app.di
 
 import android.content.Context
 import com.stocksim.app.core.engine.PaperTradingEngine
+import com.stocksim.app.core.model.FxPrice
 import com.stocksim.app.core.model.Market
+import com.stocksim.app.core.model.Symbol
 import com.stocksim.app.core.rules.AshareRules
 import com.stocksim.app.core.rules.FxRules
 import com.stocksim.app.core.rules.HkRules
@@ -26,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -127,7 +130,49 @@ class AppContainer(private val context: Context) {
             ),
             settings = settingsRepository,
             rules = rules
-        )
+        ).also { startFxStopOutWatcher() }
+    }
+
+    /** 外汇强平巡检：开市期间按轮询节奏检查保证金水平，< 50% 自动强平。 */
+    private fun startFxStopOutWatcher() {
+        applicationScope.launch {
+            while (true) {
+                val interval = runCatching { quoteRepository.currentPollIntervalMillis() }
+                    .getOrDefault(0L)
+                if (interval <= 0L) {
+                    delay(WAITER_IDLE_MILLIS)
+                    continue
+                }
+                delay(interval)
+                val positions = runCatching {
+                    tradingRepository.observeFxPositions().first()
+                }.getOrDefault(emptyList())
+                if (positions.isEmpty()) continue
+                val symbols = positions
+                    .map { position -> Symbol(Market.FX, position.instrument.pair) }
+                    .distinct()
+                val quoteMap = runCatching {
+                    when (val result = quoteRepository.quotes(symbols, force = false)) {
+                        is ProviderResult.Success -> result.data
+                        is ProviderResult.Stale -> result.data
+                        else -> emptyMap()
+                    }
+                }.getOrDefault(emptyMap())
+                if (quoteMap.isEmpty()) continue
+                val midPrices = quoteMap.values.mapNotNull { quote ->
+                    if (quote.latestPrice <= 0.0) return@mapNotNull null
+                    val instrument = com.stocksim.app.core.model.FxInstruments
+                        .fromPairOrNull(quote.symbol.code) ?: return@mapNotNull null
+                    instrument.pair to FxPrice.fromBigDecimal(
+                        java.math.BigDecimal.valueOf(quote.latestPrice),
+                        instrument.priceScale
+                    )
+                }.toMap()
+                val rates = runCatching { quoteRepository.fxRates() }.getOrNull()?.cny ?: emptyMap()
+                if (midPrices.isEmpty()) continue
+                runCatching { tradingRepository.evaluateFxStopOut(midPrices, rates) }
+            }
+        }
     }
 
     private companion object {

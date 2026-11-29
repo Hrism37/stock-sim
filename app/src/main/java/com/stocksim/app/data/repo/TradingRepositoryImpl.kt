@@ -1,6 +1,7 @@
 package com.stocksim.app.data.repo
 
 import androidx.room.withTransaction
+import com.stocksim.app.core.engine.FxTradingEngine
 import com.stocksim.app.core.engine.OrderResult
 import com.stocksim.app.core.engine.PaperTradingEngine
 import com.stocksim.app.core.engine.RejectReason
@@ -9,7 +10,11 @@ import com.stocksim.app.core.model.AccountState
 import com.stocksim.app.core.model.Cash
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
+import com.stocksim.app.core.model.FxInstruments
+import com.stocksim.app.core.model.FxPosition
+import com.stocksim.app.core.model.FxPrice
 import com.stocksim.app.core.model.FxRates
+import com.stocksim.app.core.model.FxSide
 import com.stocksim.app.core.model.FxTrade
 import com.stocksim.app.core.model.Market
 import com.stocksim.app.core.model.Money
@@ -20,10 +25,12 @@ import com.stocksim.app.core.model.PlaceOrderRequest
 import com.stocksim.app.core.model.Position
 import com.stocksim.app.core.model.Quote
 import com.stocksim.app.core.model.Symbol
+import com.stocksim.app.core.rules.FxRules
 import com.stocksim.app.core.rules.MarketRules
 import com.stocksim.app.data.local.AppDatabase
 import com.stocksim.app.data.local.CashLedgerEntity
 import com.stocksim.app.data.local.FillEntity
+import com.stocksim.app.data.local.FxPositionEntity
 import com.stocksim.app.data.local.FxTradeEntity
 import com.stocksim.app.data.local.OrderEntity
 import com.stocksim.app.data.local.PositionEntity
@@ -34,12 +41,16 @@ import com.stocksim.app.data.local.toModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import java.math.BigDecimal
 
 /**
  * 交易仓库：把纯函数 [PaperTradingEngine] 的结果原子地落到 Room。
  *
  * - 港股只支持行情，[placeOrder] 直接拒绝（不伪造 HKD 钱包）。
  * - 成交/挂单/资金流水都在同一个 `withTransaction` 里写，进程被杀不会出现半笔成交。
+ * - 外汇保证金（第 9 轮）：保证金与盈亏只结算进 CNY 钱包，写入
+ *   `fx_positions` + `cash_ledger`（FX_OPEN / FX_CLOSE）与同一事务，缺汇率一律拒绝。
+ *   点差只体现在引擎给的 ask/bid 成交价里，这里不再重复扣。
  */
 class TradingRepositoryImpl(
     private val database: AppDatabase,
@@ -182,6 +193,7 @@ class TradingRepositoryImpl(
                 database.walletDao().upsert(WalletEntity(it.name, 0L))
             }
             database.fxTradeDao().clear()
+            database.fxPositionDao().clear()
             val stamp = now()
             database.cashLedgerDao().insert(
                 CashLedgerEntity(
@@ -346,6 +358,149 @@ class TradingRepositoryImpl(
     override fun observeFxTrades(): Flow<List<FxTrade>> =
         database.fxTradeDao().observeAll().map { rows -> rows.map { it.toModel() } }
 
+    override fun observeFxPositions(): Flow<List<FxPosition>> =
+        database.fxPositionDao().observeAll().map { rows -> rows.mapNotNull { it.toModel() } }
+
+    override suspend fun openFxPosition(
+        pair: String,
+        side: FxSide,
+        microLots: Long,
+        leverage: Int,
+        midPrice: FxPrice,
+        quoteToAccount: BigDecimal?
+    ): FxTradeOutcome {
+        val instrument = FxInstruments.fromPairOrNull(pair)
+            ?: return FxTradeOutcome.Failure("不支持的货币对：$pair")
+        val stamp = now()
+        val fxRules = rules[Market.FX]
+        val session = fxRules?.sessionAt(stamp)
+        if (session != null && !session.acceptsOrders) {
+            val hint = (fxRules as? FxRules)?.sessionHint(stamp) ?: "外汇市场休市"
+            return FxTradeOutcome.Failure(hint)
+        }
+        ensureWallets()
+        val account = currentAccount()
+        val request = FxTradingEngine.FxOpenRequest(
+            instrument = instrument,
+            side = side,
+            microLots = microLots,
+            midPrice = midPrice,
+            leverage = leverage,
+            quoteToAccount = quoteToAccount,
+            commissionPerLot = settings.settings.value.fees.fxCommissionPerLot,
+            now = stamp,
+            id = nextFxPositionId(stamp)
+        )
+        return when (val result = FxTradingEngine.open(account, request)) {
+            is FxTradingEngine.FxOrderResult.Opened -> {
+                persistFxCashChange(
+                    before = account.cashCny,
+                    after = result.account.cashCny,
+                    at = stamp,
+                    kind = "FX_OPEN",
+                    positionId = result.position.id
+                ) {
+                    database.fxPositionDao().insertAll(listOf(result.position.toEntity()))
+                }
+                FxTradeOutcome.Success(result.message, realizedPnl = null)
+            }
+
+            is FxTradingEngine.FxOrderResult.Rejected ->
+                FxTradeOutcome.Failure(result.message)
+
+            // open() 不会返回 Closed；保留分支让 when 穷尽，不静默吞掉。
+            is FxTradingEngine.FxOrderResult.Closed ->
+                FxTradeOutcome.Failure("内部状态异常：开仓返回了平仓结果")
+        }
+    }
+
+    override suspend fun closeFxPosition(
+        id: Long,
+        midPrice: FxPrice,
+        quoteToAccount: BigDecimal?
+    ): FxTradeOutcome {
+        ensureWallets()
+        val position = database.fxPositionDao().getAll()
+            .firstOrNull { it.id == id }
+            ?.toModel()
+            ?: return FxTradeOutcome.Failure("持仓不存在或已平仓")
+        val account = currentAccount()
+        val stamp = now()
+        val result = FxTradingEngine.close(
+            account = account,
+            position = position,
+            exitPrice = midPrice,
+            quoteToAccount = quoteToAccount,
+            now = stamp,
+            commissionPerLot = settings.settings.value.fees.fxCommissionPerLot
+        )
+        return when (result) {
+            is FxTradingEngine.FxOrderResult.Closed -> {
+                persistFxCashChange(
+                    before = account.cashCny,
+                    after = result.account.cashCny,
+                    at = stamp,
+                    kind = "FX_CLOSE",
+                    positionId = id
+                ) {
+                    database.fxPositionDao().deleteById(id)
+                }
+                FxTradeOutcome.Success(result.message, realizedPnl = result.realizedPnl)
+            }
+
+            is FxTradingEngine.FxOrderResult.Rejected ->
+                FxTradeOutcome.Failure(result.message)
+
+            is FxTradingEngine.FxOrderResult.Opened ->
+                FxTradeOutcome.Failure("内部状态异常：平仓返回了开仓结果")
+        }
+    }
+
+    override suspend fun evaluateFxStopOut(
+        quotes: Map<String, FxPrice>,
+        quoteToAccount: Map<Currency, BigDecimal?>
+    ): List<FxTradeOutcome> {
+        ensureWallets()
+        val positions = database.fxPositionDao().getAll().mapNotNull { it.toModel() }
+        if (positions.isEmpty()) return emptyList()
+        val account = currentAccount()
+        val stamp = now()
+        val liquidated = FxTradingEngine.stopOutPositions(
+            positions = positions,
+            quotes = quotes,
+            account = account,
+            quoteToAccount = quoteToAccount,
+            now = stamp
+        )
+        if (liquidated.isEmpty()) return emptyList()
+        return database.withTransaction {
+            var previousCash = account.cashCny
+            liquidated.map { result ->
+                val after = result.account.cashCny
+                database.walletDao().upsert(
+                    WalletEntity(Currency.CNY.name, after.minorUnits)
+                )
+                database.cashLedgerDao().insert(
+                    CashLedgerEntity(
+                        at = stamp,
+                        currency = Currency.CNY.name,
+                        kind = "FX_CLOSE",
+                        amountMinor = after.minorUnits - previousCash.minorUnits,
+                        balanceAfterMinor = after.minorUnits,
+                        refOrderId = result.position.id
+                    )
+                )
+                database.fxPositionDao().deleteById(result.position.id)
+                previousCash = after
+                FxTradeOutcome.Success(
+                    message = result.message,
+                    realizedPnl = result.realizedPnl,
+                    stoppedOut = true
+                )
+            }
+        }
+    }
+
     override suspend fun exportCsv(): String {
         val builder = StringBuilder()
         builder.appendLine("type,id,symbol,side,quantity,price,fee,realized_pnl,status,time,detail")
@@ -379,6 +534,19 @@ class TradingRepositoryImpl(
                     "cashCny=${Money(snapshot.cashCnyMinor).toDecimalString()};" +
                         "cashUsd=${Money(snapshot.cashUsdMinor).toDecimalString()};" +
                         "totalCny=${snapshot.totalCnyMinor?.let { Money(it).toDecimalString() } ?: "-"}"
+                ).joinToString(",") { cell(it) }
+            )
+        }
+        for (position in database.fxPositionDao().getAll()) {
+            val model = position.toModel() ?: continue
+            builder.appendLine(
+                listOf(
+                    "fx_position", model.id, model.instrument.pair, model.side.name,
+                    model.lotsText, model.openPrice.toDisplayString(), "",
+                    model.realizedPnl.toDecimalString(), "OPEN",
+                    model.openedAt,
+                    "leverage=${model.leverage};margin=${model.margin.toDecimalString()};" +
+                        "account=${model.accountCurrency.code}"
                 ).joinToString(",") { cell(it) }
             )
         }
@@ -423,6 +591,12 @@ class TradingRepositoryImpl(
         )
     }
 
+    private suspend fun currentAccount(): AccountState = buildAccount(
+        database.walletDao().getAll(),
+        database.positionDao().getAll(),
+        database.fillDao().getAll()
+    )
+
     private suspend fun ensureWallets() {
         val dao = database.walletDao()
         val existing = dao.getAll().map { it.currency }.toSet()
@@ -439,6 +613,42 @@ class TradingRepositoryImpl(
                 dao.upsert(WalletEntity(currency.name, amount.minorUnits))
             }
         }
+    }
+
+    /**
+     * 外汇开/平仓的原子落账：CNY 钱包余额 + FX_OPEN/FX_CLOSE 流水 + 持仓增删，
+     * 三者同一事务，避免“钱扣了仓没建”.
+     */
+    private suspend fun persistFxCashChange(
+        before: Money,
+        after: Money,
+        at: Long,
+        kind: String,
+        positionId: Long,
+        mutatePositions: suspend () -> Unit
+    ) {
+        database.withTransaction {
+            database.walletDao().upsert(WalletEntity(Currency.CNY.name, after.minorUnits))
+            database.cashLedgerDao().insert(
+                CashLedgerEntity(
+                    at = at,
+                    currency = Currency.CNY.name,
+                    kind = kind,
+                    amountMinor = after.minorUnits - before.minorUnits,
+                    balanceAfterMinor = after.minorUnits,
+                    refOrderId = positionId
+                )
+            )
+            mutatePositions()
+        }
+    }
+
+    /** 主键用毫秒时间戳；同一毫秒内重复开仓时顺延，绝不覆盖已有持仓。 */
+    private suspend fun nextFxPositionId(stamp: Long): Long {
+        val used = database.fxPositionDao().getAll().mapTo(mutableSetOf()) { it.id }
+        var candidate = if (stamp > 0L) stamp else System.currentTimeMillis()
+        while (candidate in used) candidate += 1L
+        return candidate
     }
 
     private suspend fun persistFilled(

@@ -16,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +35,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stocksim.app.core.model.AccountState
+import com.stocksim.app.core.model.ConditionalOrder
 import com.stocksim.app.core.model.KlinePeriod
 import com.stocksim.app.core.model.Market
 import com.stocksim.app.core.model.OrderSide
@@ -57,6 +61,7 @@ import com.stocksim.app.ui.components.ErrorState
 import com.stocksim.app.ui.components.InfoGrid
 import com.stocksim.app.ui.components.LoadingState
 import com.stocksim.app.ui.components.OrderPanel
+import com.stocksim.app.ui.components.PriceLinesSheet
 import com.stocksim.app.ui.components.PriceChangeChip
 import com.stocksim.app.ui.components.PriceFormat
 import com.stocksim.app.ui.components.SourceFooter
@@ -93,7 +98,10 @@ fun DetailScreen(
     modifier: Modifier = Modifier,
     pagePadding: Dp = 20.dp,
     inlineOrderPanel: Boolean = false,
-    orderPanelWidth: Dp = 400.dp
+    orderPanelWidth: Dp = 400.dp,
+    conditionalOrders: List<ConditionalOrder> = emptyList(),
+    onSavePriceLines: (buyEntry: String?, stopLoss: String?, takeProfit: String?, quantity: Long) -> Unit = { _, _, _, _ -> },
+    onOpenConditionalOrders: () -> Unit = {}
 ) {
     val symbol = state.symbol
     if (symbol == null) {
@@ -126,6 +134,9 @@ fun DetailScreen(
                 onSelectTab = onSelectTab,
                 onMoreHistory = onMoreHistory,
                 onBack = null,
+                conditionalOrders = conditionalOrders,
+                onSavePriceLines = onSavePriceLines,
+                onOpenConditionalOrders = onOpenConditionalOrders,
                 modifier = Modifier.weight(1f)
             )
             VerticalDivider(color = Outline)
@@ -157,6 +168,9 @@ fun DetailScreen(
                 onSelectTab = onSelectTab,
                 onMoreHistory = onMoreHistory,
                 onBack = onBack,
+                conditionalOrders = conditionalOrders,
+                onSavePriceLines = onSavePriceLines,
+                onOpenConditionalOrders = onOpenConditionalOrders,
                 modifier = Modifier.weight(1f)
             )
             HorizontalDivider(color = Outline)
@@ -235,6 +249,9 @@ private fun DetailContent(
     onSelectTab: (DetailTab) -> Unit,
     onMoreHistory: () -> Unit,
     onBack: (() -> Unit)?,
+    conditionalOrders: List<ConditionalOrder> = emptyList(),
+    onSavePriceLines: (String?, String?, String?, Long) -> Unit = { _, _, _, _ -> },
+    onOpenConditionalOrders: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val symbol = state.symbol ?: return
@@ -242,6 +259,7 @@ private fun DetailContent(
     val palette = pricePaletteForMarket(symbol.market)
     val priceColor = priceColorFor(quote?.changePercent, symbol.market)
     val failed = state.quoteResult is ProviderResult.Failure
+    var priceLinesOpen by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -276,6 +294,12 @@ private fun DetailContent(
                     style = MaterialTheme.typography.labelMedium,
                     color = TextTertiary
                 )
+            }
+            IconButton(onClick = { priceLinesOpen = true }) {
+                Icon(Icons.Outlined.Flag, contentDescription = "买入线/止损线/止盈线", tint = TextPrimary)
+            }
+            IconButton(onClick = onOpenConditionalOrders) {
+                Icon(Icons.Outlined.Notifications, contentDescription = "条件单", tint = TextPrimary)
             }
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = TextPrimary)
@@ -383,6 +407,17 @@ private fun DetailContent(
             modifier = Modifier.padding(horizontal = pagePadding, vertical = 12.dp)
         )
         Spacer(Modifier.height(16.dp))
+        if (priceLinesOpen) {
+            PriceLinesSheet(
+                symbol = symbol,
+                current = conditionalOrders,
+                onSave = { buyEntry, stopLoss, takeProfit, quantity ->
+                    onSavePriceLines(buyEntry, stopLoss, takeProfit, quantity)
+                    priceLinesOpen = false
+                },
+                onDismiss = { priceLinesOpen = false }
+            )
+        }
     }
 }
 

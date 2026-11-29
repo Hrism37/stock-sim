@@ -21,9 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FxTradeEntity::class,
         FxQuoteEntity::class,
         FxKlineEntity::class,
-        ConditionalOrderEntity::class
+        ConditionalOrderEntity::class,
+        FxPositionEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,6 +42,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun fxQuoteDao(): FxQuoteDao
     abstract fun fxKlineDao(): FxKlineDao
     abstract fun conditionalOrderDao(): ConditionalOrderDao
+    abstract fun fxPositionDao(): FxPositionDao
 
     companion object {
         const val NAME = "stock_sim.db"
@@ -107,9 +109,33 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v4 → v5：新增外汇保证金持仓表。
+         * id 不是 autoGenerate：开仓时由仓库层用 openedAt 生成并写入，平仓删行。
+         * 列名/类型必须与 [FxPositionEntity] 完全一致，否则 Room 校验 schema 会失败。
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `fx_positions` ("
+                        + "`id` INTEGER PRIMARY KEY NOT NULL, "
+                        + "`pair` TEXT NOT NULL, "
+                        + "`side` TEXT NOT NULL, "
+                        + "`microLots` INTEGER NOT NULL, "
+                        + "`openPriceRaw` INTEGER NOT NULL, "
+                        + "`openPriceScale` INTEGER NOT NULL, "
+                        + "`leverage` INTEGER NOT NULL, "
+                        + "`marginMinor` INTEGER NOT NULL, "
+                        + "`openedAt` INTEGER NOT NULL, "
+                        + "`realizedPnlMinor` INTEGER NOT NULL, "
+                        + "`accountCurrency` TEXT NOT NULL)"
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

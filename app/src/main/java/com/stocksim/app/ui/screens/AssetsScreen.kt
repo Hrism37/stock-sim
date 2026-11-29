@@ -81,7 +81,21 @@ private val DONUT_COLORS = listOf(
     Color(0xFF34C759)
 )
 
-/** 资产页：总资产 + 净值曲线 + 区间统计 + 持仓占比 + 最近成交。宽屏两列。 */
+/** 币种明细展示顺序：8 个账户币种。 */
+private val CURRENCY_DETAILS = listOf(
+    Currency.CNY,
+    Currency.USD,
+    Currency.EUR,
+    Currency.JPY,
+    Currency.GBP,
+    Currency.HKD,
+    Currency.CHF,
+    Currency.AUD
+)
+
+/**
+ * 资产页：总资产 + 资产构成 + 净值曲线 + 区间统计 + 持仓占比 + 币种明细 + 外汇 + 最近成交。宽屏两列。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssetsScreen(
@@ -91,7 +105,10 @@ fun AssetsScreen(
     onFxTrade: (Currency, Boolean, String) -> Unit,
     modifier: Modifier = Modifier,
     pagePadding: Dp = 20.dp,
-    twoColumn: Boolean = false
+    twoColumn: Boolean = false,
+    fxUsedMargin: Money = Money.ZERO,
+    fxFloatingPnl: Money = Money.ZERO,
+    fxRealizedPnl: Money = Money.ZERO
 ) {
     PullToRefreshBox(
         isRefreshing = state.loading,
@@ -104,13 +121,21 @@ fun AssetsScreen(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                 ) {
-                    overviewItems(state, pagePadding, onSelectRange, onRefresh)
+                    overviewItems(
+                        state = state,
+                        pagePadding = pagePadding,
+                        onSelectRange = onSelectRange,
+                        onRefresh = onRefresh,
+                        fxUsedMargin = fxUsedMargin,
+                        fxFloatingPnl = fxFloatingPnl,
+                        fxRealizedPnl = fxRealizedPnl
+                    )
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                 ) {
-                    sideItems(state, pagePadding, onFxTrade)
+                    sideItems(state = state, pagePadding = pagePadding, onFxTrade = onFxTrade)
                 }
             }
         } else {
@@ -118,8 +143,16 @@ fun AssetsScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
             ) {
-                overviewItems(state, pagePadding, onSelectRange, onRefresh)
-                sideItems(state, pagePadding, onFxTrade)
+                overviewItems(
+                    state = state,
+                    pagePadding = pagePadding,
+                    onSelectRange = onSelectRange,
+                    onRefresh = onRefresh,
+                    fxUsedMargin = fxUsedMargin,
+                    fxFloatingPnl = fxFloatingPnl,
+                    fxRealizedPnl = fxRealizedPnl
+                )
+                sideItems(state = state, pagePadding = pagePadding, onFxTrade = onFxTrade)
             }
         }
     }
@@ -129,7 +162,10 @@ private fun LazyListScope.overviewItems(
     state: PortfolioUiState,
     pagePadding: Dp,
     onSelectRange: (EquityRange) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    fxUsedMargin: Money,
+    fxFloatingPnl: Money,
+    fxRealizedPnl: Money
 ) {
     item(key = "assets-title") {
         ScreenTitleRow(
@@ -142,6 +178,15 @@ private fun LazyListScope.overviewItems(
         }
     }
     item(key = "total-asset") { TotalAssetCard(state = state, pagePadding = pagePadding) }
+    item(key = "asset-composition") {
+        AssetCompositionCard(
+            state = state,
+            fxUsedMargin = fxUsedMargin,
+            fxFloatingPnl = fxFloatingPnl,
+            fxRealizedPnl = fxRealizedPnl,
+            pagePadding = pagePadding
+        )
+    }
     item(key = "equity-curve") {
         EquityCard(state = state, pagePadding = pagePadding, onSelectRange = onSelectRange)
     }
@@ -154,8 +199,52 @@ private fun LazyListScope.sideItems(
     onFxTrade: (Currency, Boolean, String) -> Unit
 ) {
     item(key = "allocation") { AllocationCard(state = state, pagePadding = pagePadding) }
+    item(key = "currency-detail") { CurrencyDetailCard(state = state, pagePadding = pagePadding) }
     item(key = "fx") { FxCard(state = state, pagePadding = pagePadding, onFxTrade = onFxTrade) }
     item(key = "recent-fills") { RecentFillsCard(state = state, pagePadding = pagePadding) }
+}
+
+/** 资产构成：证券市值 + 外汇保证金占用 + 外汇浮动/已实现盈亏 + 现金。 */
+@Composable
+private fun AssetCompositionCard(
+    state: PortfolioUiState,
+    fxUsedMargin: Money,
+    fxFloatingPnl: Money,
+    fxRealizedPnl: Money,
+    pagePadding: Dp
+) {
+    val summary = state.summary
+    SectionCard(
+        title = "资产构成",
+        modifier = Modifier.padding(horizontal = pagePadding, vertical = 6.dp)
+    ) {
+        KeyValueRow(
+            label = "证券市值",
+            value = PriceFormat.formatMoneyOrDash(summary?.marketValueCny, Currency.CNY)
+        )
+        KeyValueRow(
+            label = "外汇保证金占用",
+            value = PriceFormat.formatMoneyOrDash(fxUsedMargin, Currency.CNY)
+        )
+        KeyValueRow(
+            label = "外汇浮动盈亏",
+            value = PriceFormat.formatSignedMoneyOrDash(fxFloatingPnl, Currency.CNY)
+        )
+        KeyValueRow(
+            label = "外汇已实现盈亏",
+            value = PriceFormat.formatSignedMoneyOrDash(fxRealizedPnl, Currency.CNY)
+        )
+        KeyValueRow(
+            label = "现金余额（人民币）",
+            value = PriceFormat.formatMoneyOrDash(summary?.cashCny, Currency.CNY)
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "外汇相关金额按人民币折算，缺少汇率时显示 —，不做 1:1 假折算。",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextTertiary
+        )
+    }
 }
 
 private data class FxAction(val currency: Currency, val buy: Boolean)
@@ -168,7 +257,70 @@ private fun fxCurrencyLabel(currency: Currency): String = when (currency) {
     else -> currency.code
 }
 
-/** 外汇卡片：USD/CNY、AUD/CNY 实时汇率 + 钱包余额 + T+0 兑换。 */
+/** 币种中文名：8 个账户币种全覆盖。 */
+private fun currencyName(currency: Currency): String = when (currency) {
+    Currency.CNY -> "人民币"
+    Currency.USD -> "美元"
+    Currency.EUR -> "欧元"
+    Currency.JPY -> "日元"
+    Currency.GBP -> "英镑"
+    Currency.HKD -> "港币"
+    Currency.CHF -> "瑞士法郎"
+    Currency.AUD -> "澳元"
+}
+
+/** 币种余额 + 折合人民币（缺汇率时只显示原币种并标注折合 —）。 */
+private fun currencyBalanceText(amount: Money?, currency: Currency, rates: FxRates?): String {
+    val native = PriceFormat.formatMoneyOrDash(amount, currency)
+    if (currency == Currency.CNY) return native
+    val rate = rates?.rateFor(currency)
+    if (amount == null || rate == null) return "$native · 折合 —"
+    val cny = amount.toBigDecimal().multiply(rate).setScale(2, RoundingMode.HALF_UP)
+    return "$native · 折合 ¥${cny.toPlainString()}"
+}
+
+/** 币种明细：默认折叠，展开后显示 8 个币种的现金余额与折合人民币。 */
+@Composable
+private fun CurrencyDetailCard(state: PortfolioUiState, pagePadding: Dp) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val account = state.account
+    val rates = state.fxRates
+    SectionCard(
+        title = "币种明细",
+        modifier = Modifier.padding(horizontal = pagePadding, vertical = 6.dp)
+    ) {
+        val shown = if (expanded) CURRENCY_DETAILS else CURRENCY_DETAILS.take(3)
+        shown.forEach { currency ->
+            KeyValueRow(
+                label = currencyName(currency),
+                value = currencyBalanceText(account?.cashFor(currency), currency, rates)
+            )
+        }
+        if (!expanded) {
+            Text(
+                "另有 ${CURRENCY_DETAILS.size - shown.size} 个币种已折叠",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiary
+            )
+        }
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(
+                if (expanded) "收起" else "展开全部 ${CURRENCY_DETAILS.size} 种币种",
+                style = MaterialTheme.typography.labelLarge,
+                color = TextSecondary
+            )
+        }
+        if (rates == null) {
+            Text(
+                "汇率获取失败，折合人民币金额显示 —",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiary
+            )
+        }
+    }
+}
+
+/** 外汇卡片：7 个币种实时汇率 + 钱包余额 + T+0 兑换。 */
 @Composable
 private fun FxCard(
     state: PortfolioUiState,
@@ -453,7 +605,7 @@ private fun AllocationCard(state: PortfolioUiState, pagePadding: Dp) {
         val sorted = state.allocation.sortedByDescending { item -> item.percent }
         val display: List<AllocationItem> = if (sorted.size > 6) {
             val head = sorted.take(5)
-            val restValue = sorted.drop(5).fold(com.stocksim.app.core.model.Money.ZERO) { acc, item ->
+            val restValue = sorted.drop(5).fold(Money.ZERO) { acc, item ->
                 acc.plus(item.value)
             }
             val restPercent = sorted.drop(5).sumOf { item -> item.percent }
@@ -481,19 +633,11 @@ private fun AllocationCard(state: PortfolioUiState, pagePadding: Dp) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .padding(end = 0.dp)
-                        .then(Modifier),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        color = slice.color,
-                        shape = CircleShape,
-                        modifier = Modifier.size(8.dp)
-                    ) {}
-                }
+                Surface(
+                    color = slice.color,
+                    shape = CircleShape,
+                    modifier = Modifier.size(8.dp)
+                ) {}
                 Spacer(Modifier.padding(start = 8.dp))
                 Text(
                     slice.label,

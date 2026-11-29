@@ -2,6 +2,27 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.0] - 2026-11-29
+
+### 新增
+- **外汇保证金交易**：7 个货币对（EURUSD / GBPUSD / AUDUSD / USDJPY / USDCHF / USDHKD / USDCNY），支持 1–100 倍杠杆、点差、保证金冻结、浮动盈亏、保证金水平（<100% 追保预警、<50% 自动强平）、T+0 平仓；强平在行情刷新时按浮亏从大到小逐笔执行，写资金流水（FX_OPEN / FX_CLOSE）并在 Room 事务内原子完成。
+- **外汇行情**：Yahoo Finance chart v8（1m / 5m 分时、1d 日线）+ Frankfurter（ECB）→ fawazahmed0 → open.er-api 汇率降级；`fx_quotes` / `fx_klines` 本地缓存，开市期间 30 秒轮询，休市停止。
+- **买入线 / 止损线 / 止盈线条件单**：详情页可设置三条价格线（可留空、可只提醒不成交），后台按行情轮询触发，触发后走与手动下单相同的引擎路径成交；条件单页可查看与取消。
+- **资产页整合**：资产构成（证券市值 / 外汇保证金占用 / 外汇浮动与已实现盈亏 / 现金）、币种明细（8 币种折叠展开、缺汇率时折合显示 “—”）、外汇盈亏并入统计。
+- **设置页外汇分组**：账户币种、默认杠杆、追保与强平阈值、每手佣金、点差表、报价源说明。
+- **导航 6 项**：行情 / 外汇 / 详情 / 交易 / 资产 / 设置；紧凑档只显示选中项文字，平板宽档走 NavigationRail。
+- **独立 Python 纸面交易脚本**（`tools/auto_trader/`）：拉同一批公开行情，按配置文件里的买入线 / 止损 / 止盈价格本地纸面交易，输出 trades.csv / equity.csv / report.md，32 项单测。
+
+### 变更
+- Room 升级到 v5，全部走显式 Migration（2→3 加 fx_quotes/fx_klines，3→4 加 conditional_orders，4→5 加 fx_positions），删除 `fallbackToDestructiveMigration`；`exportSchema = true`，schema JSON 提交在 `app/schemas/`，CI 增加 schema 非空校验。
+- 多币种账户：钱包扩为 8 币种（CNY/USD/EUR/JPY/GBP/HKD/CHF/AUD），JPY 的 minorUnitScale 为 0（1000 JPY 的 minorUnits = 1000），金额计算全程 Long/BigDecimal，无 Double。
+- 行情与汇率的失败态严格区分：Failure → “—”，Empty → “暂无数据”，Stale → 数值 + “更新于 HH:mm · 离线数据”。
+
+### 已知限制（0.3.0 未做，按提示词范围红线）
+- 外汇不做止损止盈单（SL/TP）、不做隔夜利息（swap，仅保留 `FxSwapCalculator` 接口 TODO）、不做交叉盘、不做对冲锁仓。
+- 强平只在行情刷新时检查，日更汇率源下保证金水平不是逐笔更新。
+- 条件单触发依赖前台轮询节奏（开市 5–30 秒），不做交易所级实时撮合。
+
 ## [0.2.1] - 2026-11-28
 
 ### 变更

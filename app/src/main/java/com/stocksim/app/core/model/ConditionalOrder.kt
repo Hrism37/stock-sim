@@ -13,14 +13,19 @@ import java.math.BigDecimal
 enum class ConditionalOrderType(val displayName: String) {
     BUY_ENTRY("买入线"),
     STOP_LOSS("止损线"),
-    TAKE_PROFIT("止盈线")
+    TAKE_PROFIT("止盈线");
+
+    /** UI 里统一叫 label，避免各处再写 displayName。 */
+    val label: String get() = displayName
 }
 
 enum class ConditionalOrderStatus(val displayName: String) {
     ACTIVE("生效中"),
     TRIGGERED("已触发"),
     CANCELLED("已取消"),
-    FAILED("执行失败")
+    FAILED("执行失败");
+
+    val label: String get() = displayName
 }
 
 /**

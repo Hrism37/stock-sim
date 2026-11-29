@@ -307,9 +307,11 @@ internal fun KLineContent(
             }
         }
 
-        clipRect(left = plotLeft, top = layout.volumeTop, right = plotRight, bottom = plotBottom) {
-            drawPath(path = layout.volumeUp, color = upColor.copy(alpha = 0.45f))
-            drawPath(path = layout.volumeDown, color = downColor.copy(alpha = 0.45f))
+        if (layout.hasVolume) {
+            clipRect(left = plotLeft, top = layout.volumeTop, right = plotRight, bottom = plotBottom) {
+                drawPath(path = layout.volumeUp, color = upColor.copy(alpha = 0.45f))
+                drawPath(path = layout.volumeDown, color = downColor.copy(alpha = 0.45f))
+            }
         }
 
         for ((x, label) in layout.timeLabels) {
@@ -380,6 +382,7 @@ private class KLineLayout(
     val plotTop: Float,
     val plotBottom: Float,
     val pricePlotBottom: Float,
+    val hasVolume: Boolean,
     val volumeTop: Float,
     val barWidth: Float,
     val wickWidth: Float,
@@ -409,6 +412,7 @@ private fun emptyKLineLayout(total: Int, visible: Int): KLineLayout = KLineLayou
     plotTop = 0f,
     plotBottom = 0f,
     pricePlotBottom = 0f,
+    hasVolume = false,
     volumeTop = 0f,
     barWidth = 0f,
     wickWidth = 1f,
@@ -453,15 +457,16 @@ private fun buildKLineLayout(
     }
     val plotWidth = plotRight - plotLeft
     val plotHeight = plotBottom - plotTop
-    val volumeHeight = plotHeight * 0.22f
-    val volumeTop = plotBottom - volumeHeight
-    val priceBottom = volumeTop - volumeGap
-    if (priceBottom - plotTop <= 8f) return emptyKLineLayout(total, visible)
-
     val start = ChartMath.visibleStart(total, visible, offset)
-    val barWidth = plotWidth / visible
     val from = floor(start).toInt().coerceIn(0, total - 1)
     val to = min(total, from + visible + 1)
+    val hasVolume = (from until to).any { index -> series.volume[index] > 0L }
+    val volumeHeight = if (hasVolume) plotHeight * 0.22f else 0f
+    val volumeTop = plotBottom - volumeHeight
+    val priceBottom = volumeTop - if (hasVolume) volumeGap else 0f
+    if (priceBottom - plotTop <= 8f) return emptyKLineLayout(total, visible)
+
+    val barWidth = plotWidth / visible
 
     var maxVolume = 0L
     for (i in from until to) {
@@ -594,6 +599,7 @@ private fun buildKLineLayout(
         plotTop = plotTop,
         plotBottom = plotBottom,
         pricePlotBottom = priceBottom,
+        hasVolume = hasVolume,
         volumeTop = volumeTop,
         barWidth = barWidth,
         wickWidth = max(1f, barWidth * 0.12f),

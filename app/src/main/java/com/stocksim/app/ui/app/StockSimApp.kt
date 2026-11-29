@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CurrencyExchange
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShowChart
@@ -60,13 +62,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.stocksim.app.StockSimApplication
+import com.stocksim.app.core.model.ConditionalOrder
+import com.stocksim.app.core.model.FxSide
 import com.stocksim.app.core.model.Market
+import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.PlaceOrderRequest
 import com.stocksim.app.core.model.Quote
 import com.stocksim.app.core.model.Symbol
 import com.stocksim.app.ui.components.LoadingState
 import com.stocksim.app.ui.screens.AssetsScreen
+import com.stocksim.app.ui.screens.ConditionalOrdersScreen
 import com.stocksim.app.ui.screens.DetailScreen
+import com.stocksim.app.ui.screens.FxDetailScreen
+import com.stocksim.app.ui.screens.FxQuotesScreen
 import com.stocksim.app.ui.screens.QuotesScreen
 import com.stocksim.app.ui.screens.SearchScreen
 import com.stocksim.app.ui.screens.SettingsScreen
@@ -79,7 +87,10 @@ import com.stocksim.app.ui.theme.TextTertiary
 import com.stocksim.app.ui.viewmodel.AppViewModelFactory
 import com.stocksim.app.ui.viewmodel.DetailTab
 import com.stocksim.app.ui.viewmodel.DetailUiState
+import com.stocksim.app.ui.viewmodel.ConditionalOrderViewModel
 import com.stocksim.app.ui.viewmodel.DetailViewModel
+import com.stocksim.app.ui.viewmodel.FxPeriod
+import com.stocksim.app.ui.viewmodel.FxViewModel
 import com.stocksim.app.ui.viewmodel.PortfolioViewModel
 import com.stocksim.app.ui.viewmodel.QuotesViewModel
 import com.stocksim.app.ui.viewmodel.SettingsViewModel
@@ -92,6 +103,9 @@ private const val ROUTE_TRADE = "trade"
 private const val ROUTE_ASSETS = "assets"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_SEARCH = "search"
+private const val ROUTE_FX = "fx"
+private const val ROUTE_FX_DETAIL = "fx_detail"
+private const val ROUTE_CONDITIONAL = "conditional"
 
 private data class PrimaryDestination(
     val route: String,
@@ -101,6 +115,7 @@ private data class PrimaryDestination(
 
 private fun primaryDestinations(): List<PrimaryDestination> = listOf(
     PrimaryDestination(ROUTE_QUOTES, "行情", Icons.Outlined.ShowChart),
+    PrimaryDestination(ROUTE_FX, "外汇", Icons.Outlined.CurrencyExchange),
     PrimaryDestination(ROUTE_DETAIL, "详情", Icons.Outlined.BarChart),
     PrimaryDestination(ROUTE_TRADE, "交易", Icons.Outlined.SwapHoriz),
     PrimaryDestination(ROUTE_ASSETS, "资产", Icons.Outlined.PieChart),
@@ -128,12 +143,17 @@ fun StockSimApp() {
     val tradeViewModel: TradeViewModel = viewModel(factory = factory)
     val portfolioViewModel: PortfolioViewModel = viewModel(factory = factory)
     val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
+    val fxViewModel: FxViewModel = viewModel(factory = factory)
+    val conditionalOrderViewModel: ConditionalOrderViewModel = viewModel(factory = factory)
 
     val quotesState by quotesViewModel.uiState.collectAsStateWithLifecycle()
     val detailState by detailViewModel.uiState.collectAsStateWithLifecycle()
     val tradeState by tradeViewModel.uiState.collectAsStateWithLifecycle()
     val portfolioState by portfolioViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val fxState by fxViewModel.uiState.collectAsStateWithLifecycle()
+    val fxDetailState by fxViewModel.detailUiState.collectAsStateWithLifecycle()
+    val conditionalState by conditionalOrderViewModel.uiState.collectAsStateWithLifecycle()
     val exportCsv by settingsViewModel.exportCsv.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
@@ -174,6 +194,7 @@ fun StockSimApp() {
     LaunchedEffect(currentRoute) {
         quotesViewModel.setActive(currentRoute == ROUTE_QUOTES)
         detailViewModel.setActive(currentRoute == ROUTE_DETAIL)
+        fxViewModel.setActive(currentRoute == ROUTE_FX || currentRoute == ROUTE_FX_DETAIL)
         portfolioViewModel.setActive(currentRoute == ROUTE_ASSETS)
         if (currentRoute == ROUTE_TRADE) {
             tradeViewModel.refreshQuotes()
@@ -198,6 +219,20 @@ fun StockSimApp() {
         if (message != null) {
             snackbarHostState.showSnackbar(message)
             settingsViewModel.consumeMessage()
+        }
+    }
+    LaunchedEffect(fxState.message) {
+        val message = fxState.message
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            fxViewModel.consumeMessage()
+        }
+    }
+    LaunchedEffect(conditionalState.message) {
+        val message = conditionalState.message
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            conditionalOrderViewModel.consumeMessage()
         }
     }
     LaunchedEffect(exportCsv) {
@@ -321,6 +356,15 @@ fun StockSimApp() {
                                     } else {
                                         null
                                     },
+                                    conditionalOrders = conditionalState.orders,
+                                    onSavePriceLines = { buy, sl, tp, qty ->
+                                        detailState.symbol?.let { symbol ->
+                                            conditionalOrderViewModel.saveLines(symbol, buy, sl, tp, qty)
+                                        }
+                                    },
+                                    onOpenConditionalOrders = {
+                                        navController.navigate(ROUTE_CONDITIONAL) { launchSingleTop = true }
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -336,6 +380,15 @@ fun StockSimApp() {
                                 onMoreHistory = { detailViewModel.loadMoreHistory() },
                                 onRefresh = { detailViewModel.refresh() },
                                 onBack = { navController.popBackStack() },
+                                conditionalOrders = conditionalState.orders,
+                                onSavePriceLines = { buy, sl, tp, qty ->
+                                    detailState.symbol?.let { symbol ->
+                                        conditionalOrderViewModel.saveLines(symbol, buy, sl, tp, qty)
+                                    }
+                                },
+                                onOpenConditionalOrders = {
+                                    navController.navigate(ROUTE_CONDITIONAL) { launchSingleTop = true }
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -347,7 +400,15 @@ fun StockSimApp() {
                                 onSelectTab = { tab -> tradeViewModel.setTab(tab) },
                                 onCancelOrder = { orderId -> tradeViewModel.cancelOrder(orderId) },
                                 onOpenDetail = openDetail,
-                                onRefresh = { tradeViewModel.refreshQuotes() }
+                                onRefresh = { tradeViewModel.refreshQuotes() },
+                                pagePadding = pagePadding,
+                                fxPositions = fxState.positions,
+                                fxTrades = portfolioState.fxTrades,
+                                fxQuotes = fxState.quotes,
+                                fxRates = fxState.fxRates,
+                                fxEquity = fxState.equity,
+                                fxUsedMargin = fxState.usedMargin,
+                                onCloseFxPosition = { id -> fxViewModel.closePosition(id) }
                             )
                         }
                     }
@@ -361,7 +422,10 @@ fun StockSimApp() {
                                     portfolioViewModel.tradeFx(currency, buy, amountText)
                                 },
                                 pagePadding = pagePadding,
-                                twoColumn = isExpanded
+                                twoColumn = isExpanded,
+                                fxUsedMargin = fxState.usedMargin,
+                                fxFloatingPnl = fxState.totalFloatingPnl,
+                                fxRealizedPnl = portfolioState.account?.realizedPnlCny ?: Money.ZERO
                             )
                         }
                     }
@@ -386,13 +450,92 @@ fun StockSimApp() {
                             )
                         }
                     }
+                    composable(ROUTE_FX) {
+                        val onSelectPair: (String) -> Unit = { pair ->
+                            fxViewModel.selectPair(pair)
+                            navController.navigate(ROUTE_FX_DETAIL) { launchSingleTop = true }
+                        }
+                        if (isExpanded) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                FxQuotesScreen(
+                                    state = fxState,
+                                    onRefresh = { fxViewModel.refresh() },
+                                    onSelectPair = onSelectPair,
+                                    onOpenPosition = { pair, side ->
+                                        fxViewModel.openPosition(pair, side, "0.10", fxDetailState.leverage)
+                                    },
+                                    onClosePosition = { id -> fxViewModel.closePosition(id) },
+                                    pagePadding = pagePadding,
+                                    twoColumn = true,
+                                    modifier = Modifier.weight(0.45f)
+                                )
+                                VerticalDivider(color = Outline)
+                                FxDetailScreen(
+                                    state = fxDetailState,
+                                    onBack = { navController.popBackStack() },
+                                    onPeriodChange = { period: FxPeriod -> fxViewModel.setPeriod(period) },
+                                    onLeverageChange = { leverage -> fxViewModel.setLeverage(leverage) },
+                                    onOpen = { side: FxSide, lots -> fxViewModel.open(side, lots) },
+                                    onClose = { id -> fxViewModel.closePosition(id) },
+                                    pagePadding = pagePadding,
+                                    inlineOrderPanel = true,
+                                    orderPanelWidth = orderPanelWidth,
+                                    fxRates = fxState.fxRates,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                            }
+                        } else {
+                            FxQuotesScreen(
+                                state = fxState,
+                                onRefresh = { fxViewModel.refresh() },
+                                onSelectPair = onSelectPair,
+                                onOpenPosition = { pair, side ->
+                                    fxViewModel.openPosition(pair, side, "0.10", fxDetailState.leverage)
+                                },
+                                onClosePosition = { id -> fxViewModel.closePosition(id) },
+                                pagePadding = pagePadding,
+                                twoColumn = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    composable(ROUTE_FX_DETAIL) {
+                        FxDetailScreen(
+                            state = fxDetailState,
+                            onBack = { navController.popBackStack() },
+                            onPeriodChange = { period: FxPeriod -> fxViewModel.setPeriod(period) },
+                            onLeverageChange = { leverage -> fxViewModel.setLeverage(leverage) },
+                            onOpen = { side: FxSide, lots -> fxViewModel.open(side, lots) },
+                            onClose = { id -> fxViewModel.closePosition(id) },
+                            pagePadding = pagePadding,
+                            inlineOrderPanel = inlineOrderPanel,
+                            orderPanelWidth = orderPanelWidth,
+                            fxRates = fxState.fxRates,
+                            onRefresh = { fxViewModel.refresh() },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    composable(ROUTE_CONDITIONAL) {
+                        CenteredContent(maxWidth = maxContentWidth) {
+                            ConditionalOrdersScreen(
+                                state = conditionalState,
+                                onCancel = { id -> conditionalOrderViewModel.cancel(id) },
+                                onRefresh = { conditionalOrderViewModel.refresh() },
+                                pagePadding = pagePadding
+                            )
+                        }
+                    }
                     composable(ROUTE_SEARCH) {
                         SearchScreen(
                             state = quotesState.search,
                             watchlistKeys = quotesState.watchlist.map { symbol -> symbol.key }.toSet(),
                             onKeywordChange = { keyword -> quotesViewModel.updateSearchKeyword(keyword) },
                             onAdd = { symbol -> quotesViewModel.addToWatchlist(symbol) },
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onOpenFxPair = { pair ->
+                                fxViewModel.selectPair(pair)
+                                navController.navigate(ROUTE_FX_DETAIL) { launchSingleTop = true }
+                            }
                         )
                     }
                 }
@@ -413,6 +556,9 @@ private fun DetailRoute(
     onMoreHistory: () -> Unit,
     onRefresh: () -> Unit,
     onBack: (() -> Unit)?,
+    conditionalOrders: List<ConditionalOrder> = emptyList(),
+    onSavePriceLines: (String?, String?, String?, Long) -> Unit = { _, _, _, _ -> },
+    onOpenConditionalOrders: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     DetailScreen(
@@ -429,7 +575,10 @@ private fun DetailRoute(
         modifier = modifier,
         pagePadding = pagePadding,
         inlineOrderPanel = inlineOrderPanel,
-        orderPanelWidth = orderPanelWidth
+        orderPanelWidth = orderPanelWidth,
+        conditionalOrders = conditionalOrders,
+        onSavePriceLines = onSavePriceLines,
+        onOpenConditionalOrders = onOpenConditionalOrders
     )
 }
 

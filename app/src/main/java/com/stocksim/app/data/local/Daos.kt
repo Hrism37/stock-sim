@@ -241,3 +241,25 @@ interface ConditionalOrderDao {
     @Query("DELETE FROM conditional_orders")
     suspend fun clear()
 }
+
+/** 外汇保证金持仓（第 9 轮）：id 由开仓时生成，平仓即删行。 */
+@Dao
+interface FxPositionDao {
+    @Query("SELECT * FROM fx_positions ORDER BY openedAt DESC, id DESC")
+    fun observeAll(): Flow<List<FxPositionEntity>>
+
+    @Query("SELECT * FROM fx_positions ORDER BY openedAt ASC, id ASC")
+    suspend fun getAll(): List<FxPositionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<FxPositionEntity>)
+
+    @Upsert
+    suspend fun upsert(entity: FxPositionEntity)
+
+    @Query("DELETE FROM fx_positions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM fx_positions")
+    suspend fun clear()
+}

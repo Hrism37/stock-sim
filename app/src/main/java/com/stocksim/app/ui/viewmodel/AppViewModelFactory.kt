@@ -40,5 +40,18 @@ object AppViewModelFactory {
                 container.quoteRepository.providerId
             )
         }
+        initializer {
+            FxViewModel(
+                container.tradingRepository,
+                container.quoteRepository,
+                container.settingsRepository
+            )
+        }
+        initializer {
+            ConditionalOrderViewModel(
+                container.conditionalOrderRepository,
+                container.quoteRepository
+            )
+        }
     }
 }

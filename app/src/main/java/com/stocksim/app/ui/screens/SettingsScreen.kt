@@ -56,7 +56,7 @@ private val COLOR_MODES = listOf(
     PriceColorMode.AUTO_BY_MARKET
 )
 
-/** 设置页：数据源、刷新、交易规则、涨跌配色、费率与账户数据。 */
+/** 设置页：数据源、刷新、交易规则、涨跌配色、费率、外汇保证金与账户数据。 */
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
@@ -234,6 +234,28 @@ fun SettingsScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "费率仅用于模拟撮合计算，可在此查看，暂不支持修改。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextTertiary
+                )
+            }
+        }
+        item(key = "fx-margin") {
+            SectionCard(
+                title = "外汇保证金",
+                modifier = Modifier.padding(horizontal = pagePadding, vertical = 6.dp)
+            ) {
+                KeyValueRow(label = "账户币种", value = "人民币（CNY）")
+                KeyValueRow(label = "默认杠杆", value = "30 倍")
+                KeyValueRow(label = "追保阈值", value = "100%")
+                KeyValueRow(label = "强平阈值", value = "50%")
+                KeyValueRow(
+                    label = "每手佣金",
+                    value = PriceFormat.formatMoneyOrDash(fees.fxCommissionPerLot, Currency.CNY)
+                )
+                KeyValueRow(label = "报价源", value = "Yahoo Finance（chart v8），失败时 ECB 兜底")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "点差由 FxInstruments 固定：EURUSD 1 点、GBPUSD/AUDUSD 2 点、USDJPY 1 点、USDCHF 2 点、USDHKD/USDCNY 3 点。",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextTertiary
                 )
