@@ -145,7 +145,7 @@ app/src/main/java/com/stocksim/app/
 | 23 | Room 有 Migration，无 fallbackToDestructiveMigration | 已实现（v2→3→4→5 显式迁移 + schema 导出） |
 | 24 | 界面无字面量颜色，新增 token 只有 Warning 一个 | 走样：`FxQuotesScreen` 的 `WarningColor` 与图表 MA 颜色仍是 `Color(0x...)` 字面量，主题未统一成 token |
 | 25 | README 无占位符残留，断点表已更新为 6 项 | 已实现 |
-| 26 | testDebugUnitTest 全绿，CI 全绿 | 已实现（本地全绿；CI 由本次 push 触发后确认） |
+| 26 | testDebugUnitTest 全绿，CI 全绿 | 已实现（186 个 JVM 单测全绿；GitHub Actions 本次 push 全绿，含 schema 校验、单测、debug 与签名 release APK） |
 | 27 | 未做 SL/TP、未做 swap、未做加密货币、未做交叉盘 | 已实现（`FxSwapCalculator` 仅接口 TODO） |
 | 28 | DrawScope 内无集合运算与 Money 计算 | 已实现（Path / 坐标 / 包围盒全部 `remember` 预计算） |
 
