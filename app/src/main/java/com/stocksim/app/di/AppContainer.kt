@@ -4,6 +4,8 @@ import android.content.Context
 import com.stocksim.app.core.engine.PaperTradingEngine
 import com.stocksim.app.core.model.FxPrice
 import com.stocksim.app.core.model.Market
+import com.stocksim.app.core.model.OrderStatus
+import com.stocksim.app.core.model.KlinePeriod
 import com.stocksim.app.core.model.Symbol
 import com.stocksim.app.core.rules.AshareRules
 import com.stocksim.app.core.rules.FxRules
@@ -24,6 +26,8 @@ import com.stocksim.app.data.repo.SettingsRepository
 import com.stocksim.app.data.repo.SettingsRepositoryImpl
 import com.stocksim.app.data.repo.TradingRepository
 import com.stocksim.app.data.repo.TradingRepositoryImpl
+import com.stocksim.app.data.repo.PendingOrderHistory
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -130,7 +134,61 @@ class AppContainer(private val context: Context) {
             ),
             settings = settingsRepository,
             rules = rules
-        ).also { startFxStopOutWatcher() }
+        ).also {
+            startFxStopOutWatcher()
+            startPendingOrderWatcher()
+        }
+    }
+
+
+    /**
+     * 挂单巡检：开市后回看委托之后的历史分时/日线，找第一次触及限价的时点成交；
+     * 只看“现在是否开市”会把隔夜预约单按错误的现价成交，这里按历史行情判定。
+     */
+    private fun startPendingOrderWatcher() {
+        applicationScope.launch {
+            while (true) {
+                val interval = runCatching { quoteRepository.currentPollIntervalMillis() }
+                    .getOrDefault(0L)
+                if (interval <= 0L) {
+                    delay(WAITER_IDLE_MILLIS)
+                    continue
+                }
+                delay(interval)
+                val pending = runCatching {
+                    tradingRepository.observeOrders().first()
+                        .filter { it.status == OrderStatus.PENDING }
+                }.getOrDefault(emptyList())
+                if (pending.isEmpty()) continue
+                val symbols = pending.map { it.symbol }.distinct()
+                val quoteMap = runCatching {
+                    when (val result = quoteRepository.quotes(symbols, force = true)) {
+                        is ProviderResult.Success -> result.data
+                        is ProviderResult.Stale -> result.data
+                        else -> emptyMap()
+                    }
+                }.getOrDefault(emptyMap())
+                if (quoteMap.isEmpty()) continue
+                runCatching {
+                    tradingRepository.evaluatePendingOrdersWithHistory(quoteMap) { symbol, order ->
+                        val fromDate = Instant.ofEpochMilli(order.createdAt)
+                            .atZone(symbol.market.zoneId)
+                            .toLocalDate()
+                            .toString()
+                        val intraday = when (val result = quoteRepository.intraday(symbol)) {
+                            is ProviderResult.Success -> result.data
+                            else -> emptyList()
+                        }
+                        val daily = when (val result = quoteRepository.kline(symbol, KlinePeriod.DAY, 120)) {
+                            is ProviderResult.Success -> result.data
+                            is ProviderResult.Stale -> result.data
+                            else -> emptyList()
+                        }
+                        PendingOrderHistory(intraday = intraday, daily = daily, fromDate = fromDate)
+                    }
+                }
+            }
+        }
     }
 
     /** 外汇强平巡检：开市期间按轮询节奏检查保证金水平，< 50% 自动强平。 */

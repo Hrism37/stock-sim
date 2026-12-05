@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.stocksim.app.core.engine.FxTradingEngine
 import com.stocksim.app.core.engine.OrderResult
 import com.stocksim.app.core.engine.PaperTradingEngine
+import com.stocksim.app.core.engine.PendingOrderSettler
 import com.stocksim.app.core.engine.RejectReason
 import com.stocksim.app.core.model.AccountSnapshot
 import com.stocksim.app.core.model.AccountState
@@ -162,6 +163,55 @@ class TradingRepositoryImpl(
                     updatedAt = stamp
                 )
             )
+        }
+        return results
+    }
+
+    override suspend fun evaluatePendingOrdersWithHistory(
+        quotes: Map<Symbol, Quote>,
+        history: suspend (Symbol, Order) -> PendingOrderHistory
+    ): List<OrderResult> {
+        ensureWallets()
+        val entities = database.orderDao().pending()
+        if (entities.isEmpty()) return emptyList()
+        val stamp = now()
+        val results = mutableListOf<OrderResult>()
+        for (entity in entities) {
+            val order = entity.toModel()
+            val rules = rules[order.symbol.market] ?: continue
+            // 只在开市后结算；闭市期间继续挂着等下一次开盘。
+            if (!rules.sessionAt(stamp).acceptsOrders) continue
+            val quote = quotes[order.symbol] ?: continue
+            if (rules.isSuspended(quote)) continue
+            val snapshot = runCatching { history(order.symbol, order) }.getOrNull() ?: continue
+            val decision = PendingOrderSettler.decide(
+                order = order,
+                intraday = snapshot.intraday,
+                daily = snapshot.daily,
+                fromDate = snapshot.fromDate
+            ) ?: continue
+            val account = buildAccount(
+                database.walletDao().getAll(),
+                database.positionDao().getAll(),
+                database.fillDao().getAll()
+            )
+            when (val result = engine.fillPendingAt(order, decision.price, account)) {
+                is OrderResult.Filled -> {
+                    persistFilled(result, existingOrderId = order.id)
+                    results += result
+                }
+                is OrderResult.Rejected -> {
+                    database.orderDao().update(
+                        entity.copy(
+                            status = OrderStatus.REJECTED.name,
+                            rejectReason = result.message,
+                            updatedAt = stamp
+                        )
+                    )
+                    results += result
+                }
+                is OrderResult.Pending -> Unit
+            }
         }
         return results
     }

@@ -3,6 +3,7 @@ package com.stocksim.app.data.repo
 import com.stocksim.app.core.engine.OrderResult
 import com.stocksim.app.core.model.AccountSnapshot
 import com.stocksim.app.core.model.AccountState
+import com.stocksim.app.core.model.Candle
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Fill
 import com.stocksim.app.core.model.FxPosition
@@ -11,6 +12,7 @@ import com.stocksim.app.core.model.FxRates
 import com.stocksim.app.core.model.FxSide
 import com.stocksim.app.core.model.FxTrade
 import com.stocksim.app.core.model.Money
+import com.stocksim.app.core.model.MinutePoint
 import com.stocksim.app.core.model.Order
 import com.stocksim.app.core.model.PlaceOrderRequest
 import com.stocksim.app.core.model.Position
@@ -52,6 +54,15 @@ interface TradingRepository {
     suspend fun placeOrder(request: PlaceOrderRequest, quote: Quote): OrderResult
 
     suspend fun evaluatePendingOrders(quotes: Map<Symbol, Quote>): List<OrderResult>
+
+    /**
+     * 用历史行情结算挂单：每笔订单回看委托之后的分时/日线，判断是否在某个时点
+     * 触及了限价（或开盘价），触及才成交，未触及继续挂单。
+     */
+    suspend fun evaluatePendingOrdersWithHistory(
+        quotes: Map<Symbol, Quote>,
+        history: suspend (Symbol, Order) -> PendingOrderHistory
+    ): List<OrderResult>
 
     suspend fun cancelOrder(orderId: Long): Boolean
 
@@ -110,3 +121,10 @@ interface TradingRepository {
     /** Exports the account history as CSV text (written via SAF by the UI). */
     suspend fun exportCsv(): String
 }
+
+/** 挂单结算所需的历史行情：当日分时 + 委托日之后的日线。 */
+data class PendingOrderHistory(
+    val intraday: List<MinutePoint> = emptyList(),
+    val daily: List<Candle> = emptyList(),
+    val fromDate: String? = null
+)

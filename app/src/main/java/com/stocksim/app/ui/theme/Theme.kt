@@ -11,28 +11,42 @@ import androidx.compose.ui.graphics.Color
 import com.stocksim.app.core.model.Market
 import com.stocksim.app.core.model.PriceColorMode
 
-private val LightColors = lightColorScheme(
-    primary = Accent,
+private fun lightScheme() = lightColorScheme(
+    primary = LightPalette.accent,
     onPrimary = Color.White,
-    background = Background,
-    onBackground = TextPrimary,
-    surface = SurfaceRaised,
-    onSurface = TextPrimary,
-    surfaceVariant = Surface,
-    onSurfaceVariant = TextSecondary,
-    outline = Outline
+    background = LightPalette.background,
+    onBackground = LightPalette.textPrimary,
+    surface = LightPalette.surfaceRaised,
+    onSurface = LightPalette.textPrimary,
+    surfaceVariant = LightPalette.surface,
+    onSurfaceVariant = LightPalette.textSecondary,
+    outline = LightPalette.outline,
+    outlineVariant = LightPalette.outline,
+    secondaryContainer = LightPalette.accentSoft,
+    onSecondaryContainer = LightPalette.accent,
+    surfaceContainer = LightPalette.surface,
+    surfaceContainerHigh = LightPalette.surfaceRaised,
+    surfaceContainerLow = LightPalette.surface,
+    surfaceContainerLowest = LightPalette.background
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Accent,
+private fun darkScheme() = darkColorScheme(
+    primary = DarkPalette.accent,
     onPrimary = Color.White,
-    background = DarkBackground,
-    onBackground = DarkTextPrimary,
-    surface = DarkSurface,
-    onSurface = DarkTextPrimary,
-    surfaceVariant = DarkSurface,
-    onSurfaceVariant = DarkTextSecondary,
-    outline = DarkOutline
+    background = DarkPalette.background,
+    onBackground = DarkPalette.textPrimary,
+    surface = DarkPalette.surfaceRaised,
+    onSurface = DarkPalette.textPrimary,
+    surfaceVariant = DarkPalette.surface,
+    onSurfaceVariant = DarkPalette.textSecondary,
+    outline = DarkPalette.outline,
+    outlineVariant = DarkPalette.outline,
+    secondaryContainer = DarkPalette.accentSoft,
+    onSecondaryContainer = DarkPalette.accent,
+    surfaceContainer = DarkPalette.surface,
+    surfaceContainerHigh = DarkPalette.surfaceRaised,
+    surfaceContainerLow = DarkPalette.surface,
+    surfaceContainerLowest = DarkPalette.background
 )
 
 data class PricePalette(val up: Color, val down: Color, val flat: Color = TextTertiary)
@@ -57,8 +71,9 @@ fun StockSimTheme(
     priceColorMode: PriceColorMode = PriceColorMode.AUTO_BY_MARKET,
     content: @Composable () -> Unit
 ) {
+    AppThemeColors.apply(darkTheme)
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = if (darkTheme) darkScheme() else lightScheme(),
         typography = AppTypography,
         shapes = AppShapes
     ) {

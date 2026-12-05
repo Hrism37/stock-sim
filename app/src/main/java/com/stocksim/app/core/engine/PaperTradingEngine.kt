@@ -189,6 +189,20 @@ class PaperTradingEngine(
         return results
     }
 
+    /**
+     * 按历史判定的成交价直接结算一条挂单（[PendingOrderSettler] 给出价格）。
+     * 校验与状态写入仍复用 settle()，保证手续费、T+1、加权成本口径一致。
+     */
+    fun fillPendingAt(order: Order, fillPrice: Money, account: AccountState): OrderResult =
+        settle(
+            order = order,
+            fillPrice = fillPrice,
+            account = account,
+            rules = rulesProvider(order.symbol.market),
+            feeConfig = feeConfigProvider(),
+            timestamp = now()
+        )
+
     private fun settle(
         order: Order,
         fillPrice: Money,
