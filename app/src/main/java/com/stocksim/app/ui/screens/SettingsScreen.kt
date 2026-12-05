@@ -33,6 +33,7 @@ import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.FeeConfig
 import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.PriceColorMode
+import com.stocksim.app.core.model.ThemeMode
 import com.stocksim.app.ui.components.KeyValueRow
 import com.stocksim.app.ui.components.PriceFormat
 import com.stocksim.app.ui.components.ScreenTitleRow
@@ -50,6 +51,8 @@ import java.math.RoundingMode
 private val REFRESH_INTERVALS = listOf(3, 5, 10, 30)
 private val ASHARE_LOT_SIZES = listOf(100, 200, 500)
 private val HK_LOT_SIZES = listOf(100, 200, 500, 1000)
+private val THEME_MODES = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
+
 private val COLOR_MODES = listOf(
     PriceColorMode.RED_UP,
     PriceColorMode.GREEN_UP,
@@ -63,6 +66,7 @@ fun SettingsScreen(
     onSetAutoRefresh: (Boolean) -> Unit,
     onSetRefreshInterval: (Int) -> Unit,
     onSetPriceColorMode: (PriceColorMode) -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit,
     onSetAshareLotSize: (Int) -> Unit,
     onSetHkLotSize: (Int) -> Unit,
     onSetPriceLimit: (Boolean) -> Unit,
@@ -131,6 +135,28 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = TextTertiary
                 )
+            }
+        }
+        item(key = "appearance") {
+            SectionCard(
+                title = "外观",
+                modifier = Modifier.padding(horizontal = pagePadding, vertical = 6.dp)
+            ) {
+                Text("深色模式", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    THEME_MODES.forEach { mode ->
+                        SelectablePill(
+                            label = when (mode) {
+                                ThemeMode.SYSTEM -> "跟随系统"
+                                ThemeMode.LIGHT -> "浅色"
+                                ThemeMode.DARK -> "深色"
+                            },
+                            selected = settings.themeMode == mode,
+                            onClick = { onSetThemeMode(mode) }
+                        )
+                    }
+                }
             }
         }
         item(key = "source") {

@@ -39,6 +39,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.INITIAL_CASH_CNY] = settings.initialCashCny.minorUnits
             prefs[Keys.INITIAL_CASH_USD] = settings.initialCashUsd.minorUnits
             prefs[Keys.PRICE_COLOR_MODE] = settings.priceColorMode.name
+            prefs[Keys.THEME_MODE] = settings.themeMode.name
             prefs[Keys.REFRESH_INTERVAL] = settings.refreshIntervalSeconds
             prefs[Keys.AUTO_REFRESH] = settings.autoRefreshEnabled
             prefs[Keys.ASHARE_PRICE_LIMIT] = settings.asharePriceLimitEnabled
@@ -61,6 +62,7 @@ class SettingsStore(context: Context) {
         val INITIAL_CASH_CNY = longPreferencesKey("initial_cash_cny_minor")
         val INITIAL_CASH_USD = longPreferencesKey("initial_cash_usd_minor")
         val PRICE_COLOR_MODE = stringPreferencesKey("price_color_mode")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val REFRESH_INTERVAL = intPreferencesKey("refresh_interval_seconds")
         val AUTO_REFRESH = booleanPreferencesKey("auto_refresh_enabled")
         val ASHARE_PRICE_LIMIT = booleanPreferencesKey("ashare_price_limit_enabled")
@@ -83,6 +85,9 @@ class SettingsStore(context: Context) {
         return AppSettings(
             initialCashCny = Money(this[Keys.INITIAL_CASH_CNY] ?: defaults.initialCashCny.minorUnits),
             initialCashUsd = Money(this[Keys.INITIAL_CASH_USD] ?: defaults.initialCashUsd.minorUnits),
+            themeMode = this[Keys.THEME_MODE]
+                ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
+                ?: defaults.themeMode,
             priceColorMode = this[Keys.PRICE_COLOR_MODE]
                 ?.let { raw -> runCatching { PriceColorMode.valueOf(raw) }.getOrNull() }
                 ?: defaults.priceColorMode,

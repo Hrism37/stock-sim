@@ -436,6 +436,7 @@ fun StockSimApp() {
                                 onSetAutoRefresh = { enabled -> settingsViewModel.setAutoRefresh(enabled) },
                                 onSetRefreshInterval = { seconds -> settingsViewModel.setRefreshInterval(seconds) },
                                 onSetPriceColorMode = { mode -> settingsViewModel.setPriceColorMode(mode) },
+                                onSetThemeMode = { mode -> settingsViewModel.setThemeMode(mode) },
                                 onSetAshareLotSize = { size -> settingsViewModel.setAshareLotSize(size) },
                                 onSetHkLotSize = { size -> settingsViewModel.setHkLotSize(size) },
                                 onSetPriceLimit = { enabled -> settingsViewModel.setPriceLimitEnabled(enabled) },

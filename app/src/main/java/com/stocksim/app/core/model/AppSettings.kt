@@ -21,7 +21,10 @@ data class FeeConfig(
     val fxCommissionPerLot: Money = Money.ZERO
 )
 
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val initialCashCny: Money = Money(10_000_000), // ¥100,000.00
     val initialCashUsd: Money = Money(1_000_000), // $10,000.00
     val priceColorMode: PriceColorMode = PriceColorMode.AUTO_BY_MARKET,

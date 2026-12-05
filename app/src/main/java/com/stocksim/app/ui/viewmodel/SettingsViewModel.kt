@@ -78,6 +78,10 @@ class SettingsViewModel(
         update { it.copy(priceColorMode = mode) }
     }
 
+    fun setThemeMode(mode: ThemeMode) {
+        update { it.copy(themeMode = mode) }
+    }
+
     fun setAshareLotSize(size: Int) {
         val safe = size.coerceAtLeast(1)
         update { it.copy(ashareLotSize = safe) }
