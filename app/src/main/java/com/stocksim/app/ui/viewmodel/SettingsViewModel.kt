@@ -7,6 +7,7 @@ import com.stocksim.app.core.model.AppSettings
 import com.stocksim.app.core.model.Currency
 import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.PriceColorMode
+import com.stocksim.app.core.model.ThemeMode
 import com.stocksim.app.data.repo.SettingsRepository
 import com.stocksim.app.data.repo.TradingRepository
 import kotlinx.coroutines.flow.MutableStateFlow

@@ -12,6 +12,7 @@ import com.stocksim.app.core.model.AppSettings
 import com.stocksim.app.core.model.FeeConfig
 import com.stocksim.app.core.model.Money
 import com.stocksim.app.core.model.PriceColorMode
+import com.stocksim.app.core.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
